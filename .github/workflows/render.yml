@@ -1,0 +1,87 @@
+name: render
+
+on:
+  workflow_dispatch:
+    inputs:
+      chunks:
+        description: "parallel chunks"
+        default: "24"
+      samples:
+        description: "samples per frame"
+        default: "64"
+      total_frames:
+        description: "total frames"
+        default: "928"
+  push:
+    paths:
+      - "scene/**"
+      - "assets/**"
+      - "run.py"
+      - ".github/workflows/render.yml"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        run: |
+          python3 - <<'EOF'
+          import json, os
+          chunks = int("${{ inputs.chunks || 20 }}")
+          total = int("${{ inputs.total_frames || 928 }}")
+          per = -(-total // chunks)
+          matrix = [{"chunk": i, "start": i * per + 1,
+                     "end": min((i + 1) * per, total)}
+                    for i in range(chunks) if i * per < total]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write("matrix=" + json.dumps(matrix) + "\n")
+          EOF
+
+  render:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: cache tools
+        uses: actions/cache@v4
+        with:
+          path: ~/tools-cache
+          key: tools-blender-4.5.18-mpfb-v1
+
+      - name: install tools
+        run: |
+          mkdir -p ~/tools-cache
+          if [ ! -x ~/tools-cache/blender/blender ]; then
+            curl -sL -o /tmp/blender.tar.xz \
+              https://mirrors.ocf.berkeley.edu/blender/release/Blender4.5/blender-4.5.18-linux-x64.tar.xz
+            mkdir -p ~/tools-cache/blender
+            tar -xf /tmp/blender.tar.xz -C ~/tools-cache/blender --strip-components=1
+          fi
+          if [ ! -d ~/tools-cache/mpfb ]; then
+            git clone --depth 1 https://github.com/makehumancommunity/mpfb2 ~/tools-cache/mpfb
+          fi
+          EXT=~/.config/blender/4.5/extensions/user_default
+          mkdir -p "$EXT"
+          rm -rf "$EXT/mpfb"
+          cp -r ~/tools-cache/mpfb/src/mpfb "$EXT/mpfb"
+          ~/tools-cache/blender/blender --version
+
+      - name: render chunk
+        run: |
+          python3 run.py --blender ~/tools-cache/blender/blender \
+            --start ${{ matrix.start }} --end ${{ matrix.end }} \
+            --samples ${{ inputs.samples || 64 }} --out frames
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ matrix.chunk }}
+          path: frames/
+          retention-days: 7
