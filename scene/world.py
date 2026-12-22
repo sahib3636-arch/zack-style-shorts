@@ -61,6 +61,8 @@ def backdrop(radius=14.0, height=9.0, low=None, high=None, far=8.7):
     nt.links.new(mul.outputs["Value"], ramp.inputs["Fac"])
     nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
     o.data.materials.append(m)
+    for p in me.polygons:
+        p.use_smooth = True
     return o
 
 def world_light(strength=0.55):

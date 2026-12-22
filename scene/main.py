@@ -1,9 +1,10 @@
 """
-One day on a sulphuric planet.
-Planetary scale throughout: vast curved horizon, layered sulphuric
-cloud decks, giant sun disc, oversized props; hero tiny in wide shots.
-Human movement: easing, anticipation, follow-through, idle breathing,
-weight shifts, cowlick lag. Shot frames from measured VO timings.
+What if you could jump like a flea?
+Style-bible build: hero fills frame (55-85% height), one continuous
+world, camera always gliding, grounded feet + contact shadows,
+continuous acting, no counters/labels, hero alone (no NPC).
+800 frames @30fps = 26.7s. Beats from measured VO word timings
+(frame = round(word_start/1.16*30)+1).
 """
 import bpy
 import sys
@@ -12,40 +13,15 @@ import math
 import argparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from world import clear_scene, sulphur_sky, sulphur_lights, camera, render_settings
-from helpers import mat, ellipsoid, empty
-from character import (build_hero, build_npc, expression2, pose_bones,
-                       root_key, head_squash, RELAXED, TUFT_STATES)
-from props import (rounded_box, cylinder, cone, torus, text_3d,
-                   key_loc, key_rot, key_scale)
+from world import clear_scene, backdrop, studio_lights, camera, render_settings
+from helpers import mat, ellipsoid, tube, empty
+from character import (build_hero, expression2, pose_bones, root_key,
+                       head_squash, RELAXED, TUFT_STATES)
+from props import rounded_box, cylinder, key_loc, key_rot, key_scale
 
 FPS = 30
-TOTAL_FRAMES = 1080
-# shot starts from VO word timings (atempo 1.16): What/First/Second/
-# But/So/And(heat)/acid/pressure/Happy
-SHOTS = [1, 96, 245, 423, 629, 717, 859, 894, 1000]
+TOTAL_FRAMES = 800
 END = TOTAL_FRAMES
-
-def shot_range(i):
-    start = SHOTS[i - 1]
-    end = (SHOTS[i] - 1) if i < len(SHOTS) else END
-    return start, end
-
-def show(obj, first, last):
-    for f, hidden in ((1, first > 1), (first, False), (last + 1, True)):
-        if f > END + 1:
-            continue
-        obj.hide_render = hidden
-        obj.hide_viewport = hidden
-        obj.keyframe_insert("hide_render", frame=f)
-        obj.keyframe_insert("hide_viewport", frame=f)
-    obj.hide_render = first > 1
-    obj.hide_viewport = first > 1
-
-def show_group(objs, first, last):
-    for o in objs:
-        if o:
-            show(o, first, last)
 
 def cam_key(cam, tgt, frame, loc, target, lens=None):
     cam.location = loc
@@ -56,7 +32,7 @@ def cam_key(cam, tgt, frame, loc, target, lens=None):
         cam.data.lens = lens
         cam.data.keyframe_insert("lens", frame=frame)
 
-def emissive(name, color, strength=2.2):
+def emissive(name, color, strength=1.6):
     m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     m.use_nodes = True
     bsdf = m.node_tree.nodes["Principled BSDF"]
@@ -67,262 +43,99 @@ def emissive(name, color, strength=2.2):
     bsdf.inputs["Roughness"].default_value = 0.5
     return m
 
-WHITE = lambda: mat("white", (0.97, 0.96, 0.92), 0.5, 0.1)
-DARK = lambda: mat("dark", (0.14, 0.10, 0.08), 0.55, 0.1)
-ROCK = lambda: mat("vrock", (0.55, 0.36, 0.20), 0.85, 0.03)
-ROCK_D = lambda: mat("vrock_d", (0.38, 0.24, 0.14), 0.9, 0.02)
-ROCK_FAR = lambda: mat("vrock_far", (0.90, 0.64, 0.37), 0.95, 0.0)
-GROUND = lambda: mat("vground", (0.88, 0.60, 0.32), 0.92, 0.02)
-CLOUD = lambda: mat("vcloud", (1.0, 0.89, 0.62), 0.95, 0.05)
-CLOUD_D = lambda: mat("vcloud_d", (0.97, 0.74, 0.42), 0.95, 0.05)
-SUN_M = lambda: emissive("vsun", (1.0, 0.78, 0.32), 3.2)
-LAVA = lambda: emissive("vlava", (1.0, 0.40, 0.07), 1.6)
-ACID = lambda: emissive("vacid", (0.60, 0.95, 0.28), 1.1)
-RED = lambda: mat("vred", (0.92, 0.16, 0.12), 0.4, 0.15)
-CREAM = lambda: mat("vcream", (0.99, 0.92, 0.78), 0.55, 0.2)
-PINK = lambda: mat("vpink", (0.96, 0.45, 0.62), 0.5, 0.2)
-CHOCO = lambda: mat("vchoco", (0.36, 0.20, 0.12), 0.55, 0.15)
-TEAL = lambda: mat("vteal", (0.05, 0.45, 0.50), 0.5, 0.15)
+BROWN = lambda: mat("flea", (0.42, 0.24, 0.12), 0.55, 0.12)
+BROWN_D = lambda: mat("flea_d", (0.28, 0.15, 0.07), 0.6, 0.1)
+BLACK = lambda: mat("black", (0.05, 0.04, 0.04), 0.35, 0.1)
+GREEN = lambda: mat("grass", (0.35, 0.72, 0.32), 0.9, 0.02)
+WHITE = lambda: mat("cloud", (0.99, 0.99, 1.0), 0.95, 0.05)
+CREAM = lambda: mat("bldg", (0.96, 0.82, 0.62), 0.7, 0.05)
+ROOF = lambda: mat("roof", (0.85, 0.32, 0.22), 0.6, 0.08)
+MELON = lambda: mat("melon", (0.16, 0.55, 0.22), 0.45, 0.15)
+MELON_IN = lambda: mat("melon_in", (0.94, 0.25, 0.30), 0.5, 0.2)
+DUST = lambda: mat("dust", (0.78, 0.72, 0.58), 0.95, 0.0)
 
 # ------------------------------------------------------------------ build
 
+def build_flea(loc):
+    g = empty("flea", loc)
+    parts = []
+    parts.append(ellipsoid("flea_abd", (0.18, 0, 0.44), (0.28, 0.19, 0.23),
+                           BROWN(), parent=g))
+    parts.append(ellipsoid("flea_abd2", (0.30, 0, 0.42), (0.17, 0.14, 0.16),
+                           BROWN_D(), parent=g))
+    parts.append(ellipsoid("flea_thorax", (-0.08, 0, 0.44), (0.15, 0.13, 0.16),
+                           BROWN(), parent=g))
+    parts.append(ellipsoid("flea_head", (-0.26, 0, 0.42), (0.11, 0.10, 0.11),
+                           BROWN_D(), parent=g))
+    for s in (-1, 1):
+        parts.append(ellipsoid(f"flea_eye{s}", (-0.33, 0.055 * s, 0.48),
+                               (0.035, 0.035, 0.04), BLACK(), parent=g))
+        parts.append(tube(f"flea_ant{s}", [(-0.32, 0.04 * s, 0.52),
+                                           (-0.40, 0.08 * s, 0.60),
+                                           (-0.45, 0.10 * s, 0.63)],
+                          0.012, BROWN_D(), parent=g))
+    for s in (-1, 1):
+        parts.append(tube(f"flea_legf{s}", [(-0.16, 0.08 * s, 0.36),
+                                            (-0.26, 0.20 * s, 0.18),
+                                            (-0.30, 0.24 * s, 0.01)],
+                          0.022, BROWN_D(), parent=g))
+        parts.append(tube(f"flea_legm{s}", [(-0.02, 0.10 * s, 0.34),
+                                            (-0.02, 0.26 * s, 0.16),
+                                            (0.02, 0.30 * s, 0.01)],
+                          0.024, BROWN_D(), parent=g))
+        parts.append(tube(f"flea_legh{s}", [(0.14, 0.10 * s, 0.40),
+                                            (0.34, 0.24 * s, 0.30),
+                                            (0.20, 0.30 * s, 0.10),
+                                            (0.30, 0.32 * s, 0.01)],
+                          0.04, BROWN(), parent=g))
+    return g
+
+def build_building(loc, height=9.0):
+    g = empty("building", loc)
+    rounded_box("tower", (0, 0, height / 2), (1.7, 1.7, height), CREAM(),
+                bevel=0.06, parent=g)
+    rounded_box("roof", (0, 0, height + 0.14), (1.95, 1.95, 0.28), ROOF(),
+                bevel=0.05, parent=g)
+    win = emissive("window", (0.55, 0.80, 0.98), 0.55)
+    for r in range(11):
+        for c in range(3):
+            rounded_box(f"win{r}_{c}", (-0.5 + c * 0.5, -0.86, 0.85 + r * 0.74),
+                        (0.3, 0.04, 0.42), win, bevel=0.015, parent=g)
+    rounded_box("door", (0, -0.86, 0.42), (0.44, 0.05, 0.84), BROWN_D(),
+                bevel=0.02, parent=g)
+    return g
+
+def build_cloud(loc, s=1.0):
+    g = empty("cloud", loc)
+    for i, (x, z, r) in enumerate([(-0.55, 0, 0.34), (-0.15, 0.14, 0.46),
+                                   (0.3, 0.08, 0.4), (0.65, -0.02, 0.3),
+                                   (0.05, -0.1, 0.38)]):
+        ellipsoid(f"cloud_p{i}", (x * s, 0, z * s), (r * s, r * 0.62 * s,
+                  r * 0.72 * s), WHITE(), parent=g)
+    return g
+
 def build():
     clear_scene()
-    sulphur_sky()
-    sulphur_lights()
-    cam, tgt = camera(loc=(1.5, -13.0, 3.2), target=(0, 0, 1.4), lens=42)
+    backdrop(radius=20.0, height=18.0)
+    studio_lights()
+    cam, tgt = camera(loc=(0.95, -3.7, 1.35), target=(0.18, 0, 0.82), lens=50)
     C = build_hero()
-    N = build_npc(female=True)
     P = {}
-
-    # ---- planetary ground: giant sphere, surface curving away
-    ground = ellipsoid("ground", (0, 26, -79.55), (85, 85, 80), GROUND(),
-                       subdiv=1)
-    # noise bump on ground so light plays across the plain
-    nt = ground.data.materials[0].node_tree
-    noise = nt.nodes.new("ShaderNodeTexNoise")
-    noise.inputs["Scale"].default_value = 3.2
-    noise.inputs["Detail"].default_value = 5.0
-    bump = nt.nodes.new("ShaderNodeBump")
-    bump.inputs["Strength"].default_value = 0.55
-    bump.inputs["Distance"].default_value = 0.35
-    nt.links.new(noise.outputs["Fac"], bump.inputs["Height"])
-    nt.links.new(bump.outputs["Normal"],
-                 nt.nodes["Principled BSDF"].inputs["Normal"])
-    P['ground'] = [ground]
-
-    # ---- distant volcanoes + spires (huge, hazed by distance colour)
-    far = []
-    for i, (x, y, r, h) in enumerate([(-17, 30, 7.5, 6.5), (14, 34, 9, 8),
-                                      (-6, 40, 11, 9.5), (24, 26, 5.5, 4.6),
-                                      (-26, 24, 6, 5.2), (5, 44, 13, 11)]):
-        v = cone(f"volcano{i}", (x, y, h / 2 - 0.4), r, r * 0.22, h,
-                 ROCK_FAR())
-        v.modifiers.clear()
-        far.append(v)
-        far.append(ellipsoid(f"vtop{i}", (x, y, h - 0.35),
-                             (r * 0.20, r * 0.20, 0.28), LAVA()))
-    for i, (x, y, h) in enumerate([(-8.5, 13, 3.4), (9.5, 15, 4.2),
-                                   (-13, 18, 5.0), (16, 19, 5.6)]):
-        sp = cone(f"spire{i}", (x, y, h / 2 - 0.2), 1.15, 0.12, h,
-                  ROCK_D())
-        sp.modifiers.clear()
-        far.append(sp)
-    P['far'] = far
-
-    # ---- mid rocks + lava cracks near hero (still big vs him)
-    mid = []
-    for i, (x, y, s) in enumerate([(-3.4, 2.6, 0.85), (3.8, 3.4, 1.1),
-                                   (-5.2, 5.5, 1.5), (6.0, 6.5, 1.8),
-                                   (2.6, 1.8, 0.45), (-2.2, 1.4, 0.38)]):
-        mid.append(ellipsoid(f"rock{i}", (x, y, s * 0.42),
-                             (s, s * 0.8, s * 0.62), ROCK()))
-    for i, (x, y, rz, ln) in enumerate([(-1.8, 2.2, 24, 3.2),
-                                        (2.4, 3.0, -38, 4.0),
-                                        (0.4, 5.2, 70, 5.0)]):
-        crack = rounded_box(f"lava{i}", (x, y, 0.015), (0.30, ln*0.62, 0.03),
-                            LAVA(), bevel=0.05, rot=(0, 0, math.radians(rz)))
-        mid.append(crack)
-    P['mid'] = mid
-
-    # ---- layered sulphuric cloud decks (drifting, parallax)
-    clouds = []
-    cloud_specs = [(-9, 26, 10.5, 9, 2.6, 1.5), (8, 30, 12.5, 11, 3.0, 1.7),
-                   (-2, 36, 15, 14, 3.6, 2.0), (15, 22, 8.6, 7, 2.2, 1.2),
-                   (-16, 20, 8.0, 7.5, 2.4, 1.3), (3, 24, 9.4, 8, 2.4, 1.35),
-                   (-6, 17, 6.8, 5.5, 1.8, 0.95), (11, 16, 6.2, 5, 1.7, 0.9)]
-    for i, (x, y, z, sx, sy, sz) in enumerate(cloud_specs):
-        m = CLOUD() if i % 2 == 0 else CLOUD_D()
-        clouds.append(ellipsoid(f"cloud{i}", (x, y + 9, z + 3.6), (sx, sy, sz * 0.62), m))
-        clouds.append(ellipsoid(f"cloud{i}b", (x + sx * 0.45, y + 9.6,
-                                                z + 3.6 + sz * 0.4),
-                                (sx * 0.55, sy * 0.8, sz * 0.5), m))
-    P['clouds'] = clouds
-
-    # ---- giant sun disc + halo (shot 2 rises in the west)
-    sun_g = empty("sun", (-9.5, 34, 2.2))
-    sun_disc = cylinder("sun_disc", (0, 0, 0), 5.2, 0.4, SUN_M(),
-                        parent=sun_g, rot=(math.radians(90), 0, 0),
-                        vertices=48)
-    sun_halo = cylinder("sun_halo", (0, 0.8, 0), 7.4, 0.2,
-                        emissive("vhalo", (1.0, 0.70, 0.28), 1.2),
-                        parent=sun_g, rot=(math.radians(90), 0, 0),
-                        vertices=48)
-    # compass markers: W / E giant letters on horizon (shot 2)
-    west = text_3d("west", "W", (-5.6, 10, 2.4), 1.5, WHITE())
-    east = text_3d("east", "E", (5.6, 10, 2.4), 1.5, WHITE())
-    P['sun'] = [sun_disc, sun_halo]
-    P['sun_g'] = sun_g
-    P['compass'] = [west, east]
-
-    # ---- giant calendar (shot 3): board 2.6m tall, flipping pages
-    cal_g = empty("calendar", (2.05, 1.15, 0))
-    cal_parts = [rounded_box("cal_board", (0, 0.10, 1.45), (1.9, 0.12, 2.9),
-                             DARK(), bevel=0.06, parent=cal_g),
-                 rounded_box("cal_page", (0, 0.0, 1.38), (1.68, 0.05, 2.55),
-                             CREAM(), bevel=0.04, parent=cal_g),
-                 text_3d("cal_title", "DAY", (0, -0.06, 2.42), 0.42, RED(),
-                         parent=cal_g)]
-    cal_texts = []
-    for i, v in enumerate(["1", "47", "118", "196", "243"]):
-        t = text_3d(f"cal_val{i}", v, (0, -0.07, 1.35), 0.95, DARK(),
-                    parent=cal_g)
-        cal_texts.append(t)
-    flip_pages = []
-    for i in range(6):
-        pg = rounded_box(f"flip{i}", (0, -0.05, 2.62), (1.68, 0.02, 2.45),
-                         CREAM(), bevel=0.03, parent=cal_g)
-        # pivot at top edge: shift geometry down via origin trick
-        pg.location = (0, -0.05, 2.62)
-        flip_pages.append(pg)
-    P['cal'] = cal_parts
-    P['cal_texts'] = cal_texts
-    P['flip'] = flip_pages
-    P['cal_g'] = cal_g
-
-    # ---- giant planet + orbit ring (shot 4)
-    planet_g = empty("planet", (0.4, 13.5, 4.6))
-    planet = ellipsoid("planet_ball", (0, 0, 0), (5.6, 5.6, 5.6),
-                       mat("vplanet", (0.94, 0.62, 0.28), 0.7, 0.05),
-                       parent=planet_g)
-    bands = []
-    for i, (z, r) in enumerate([(2.2, 5.15), (0.4, 5.58), (-1.6, 5.32),
-                                (-3.2, 4.55)]):
-        bands.append(torus(f"band{i}", (0, 0, z), r, 0.42,
-                           CLOUD() if i % 2 else CLOUD_D(), parent=planet_g))
-    orbit = torus("orbit", (0, 0, 0), 8.6, 0.07, WHITE(), parent=planet_g,
-                  rot=(math.radians(72), 0, math.radians(-14)))
-    year_g = empty("year_counter", (-2.5, 2.2, 3.35))
-    year_board = rounded_box("year_board", (0, 0.08, 0), (2.5, 0.12, 1.05),
-                             DARK(), bevel=0.06, parent=year_g)
-    year_texts = []
-    for i, v in enumerate(["YEAR 40", "YEAR 130", "YEAR 225"]):
-        year_texts.append(text_3d(f"year_val{i}", v, (0, -0.04, 0), 0.52,
-                                  WHITE(), parent=year_g))
-    P['planet'] = [planet] + bands + [orbit]
-    P['planet_g'] = planet_g
-    P['year_board'] = [year_board]
-    P['year_texts'] = year_texts
-
-    # ---- giant cake (shots 5 + 9)
-    cake_g = empty("cake", (1.55, 0.55, 0))
-    cake_parts = [
-        cylinder("cake_plate", (0, 0, 0.06), 1.25, 0.12, WHITE(),
-                 parent=cake_g, vertices=44),
-        cylinder("cake_l1", (0, 0, 0.42), 1.02, 0.62, CHOCO(),
-                 parent=cake_g, vertices=44),
-        cylinder("cake_l2", (0, 0, 0.94), 0.78, 0.52, PINK(),
-                 parent=cake_g, vertices=44),
-        cylinder("cake_l3", (0, 0, 1.38), 0.54, 0.44, CREAM(),
-                 parent=cake_g, vertices=44),
-    ]
-    flames = []
-    for i, (x, y) in enumerate([(-0.30, 0.10), (0.0, -0.16), (0.30, 0.10),
-                                (-0.15, 0.30), (0.17, 0.28)]):
-        cake_parts.append(cylinder(f"candle{i}", (x, y, 1.74), 0.045, 0.30,
-                                   TEAL() if i % 2 else RED(),
-                                   parent=cake_g, vertices=16))
-        fl = ellipsoid(f"flame{i}", (x, y, 1.98), (0.055, 0.055, 0.11),
-                       emissive("vflame", (1.0, 0.70, 0.16), 2.6), parent=cake_g)
-        flames.append(fl)
-    for _o in cake_parts:
-        _o.modifiers.clear()
-    P['cake'] = cake_parts
-    P['flames'] = flames
-    P['cake_g'] = cake_g
-
-    # ---- giant thermometer (shot 6)
-    th_g = empty("thermo", (2.15, 1.0, 0))
-    th_parts = [rounded_box("th_board", (0, 0.10, 1.75), (0.95, 0.12, 3.5),
-                            WHITE(), bevel=0.08, parent=th_g),
-                cylinder("th_tube", (0, -0.02, 1.95), 0.13, 2.9,
-                         mat("vglass", (0.92, 0.95, 0.96), 0.25, 0.1),
-                         parent=th_g, vertices=24),
-                ellipsoid("th_bulb", (0, -0.02, 0.42), (0.30, 0.30, 0.34),
-                          RED(), parent=th_g),
-                text_3d("th_label", "464°C", (0, -0.08, 3.38), 0.46, RED(),
-                        parent=th_g)]
-    mercury = cylinder("th_mercury", (0, -0.13, 0.55), 0.085, 0.3, RED(),
-                       parent=th_g, vertices=20)
-    P['thermo'] = th_parts
-    P['mercury'] = mercury
-
-    # heat waves + sweat (shot 6)
-    heat = []
-    for i in range(7):
-        heat.append(torus(f"heat{i}", (-1.1 + (i % 4) * 0.75, 0.5,
-                                       0.5 + (i // 4) * 0.9),
-                          0.09, 0.014, emissive("vheat", (1.0, 0.52, 0.18), 0.7),
-                          rot=(math.radians(90), 0, 0)))
-    sweat = []
-    for i in range(6):
-        sweat.append(ellipsoid(f"sweat{i}", (0, 0, 0), (0.035, 0.035, 0.055),
-                               mat("vsweat", (0.55, 0.82, 1.0), 0.15, 0.3)))
-    P['heat'] = heat
-    P['sweat'] = sweat
-
-    # ---- acid virga (shot 7): streaks dissolve ABOVE the ground
-    acid = []
-    for i in range(22):
-        x = -2.6 + (i % 8) * 0.72 + (0.18 if i // 8 == 1 else 0)
-        z = 3.4 + (i // 8) * 0.9
-        acid.append(rounded_box(f"acid{i}", (x, 0.9, z), (0.045, 0.045, 0.85),
-                                ACID(), bevel=0.02,
-                                rot=(0, math.radians(9), 0)))
-    puffs = []
-    for i in range(8):
-        puffs.append(ellipsoid(f"puff{i}", (-2.2 + i * 0.62, 0.85, 1.42 + (i % 3) * 0.22),
-                               (0.16, 0.13, 0.10),
-                               mat("vpuff", (0.78, 0.95, 0.55), 0.95, 0.0)))
-    overhang = ellipsoid("overhang", (-0.55, 1.7, 2.75), (1.15, 0.75, 0.34),
-                         ROCK_D())
-    P['acid'] = acid
-    P['puffs'] = puffs
-    P['overhang'] = [overhang]
-
-    # ---- giant pressure gauge (shot 8)
-    pg_g = empty("gauge", (2.3, 1.1, 0))
-    pg_parts = [cylinder("pg_body", (0, 0, 2.05), 1.05, 0.28, DARK(),
-                         parent=pg_g, rot=(math.radians(90), 0, 0),
-                         vertices=44),
-                cylinder("pg_face", (0, -0.16, 2.05), 0.92, 0.06, CREAM(),
-                         parent=pg_g, rot=(math.radians(90), 0, 0),
-                         vertices=44),
-                cylinder("pg_pole", (0, 0.05, 0.55), 0.09, 1.1, DARK(),
-                         parent=pg_g, vertices=16),
-                text_3d("pg_label", "92x", (0, -0.24, 1.52), 0.46, RED(),
-                        parent=pg_g)]
-    needle = rounded_box("pg_needle", (0, -0.22, 2.05), (0.07, 0.05, 0.78),
-                         RED(), bevel=0.03, parent=pg_g)
-    P['gauge'] = pg_parts
-    P['needle'] = needle
-    P['gauge_g'] = pg_g
-
-    return cam, tgt, C, N, P
-
-def npc_objects(N):
-    return [N[k] for k in ('body', 'rig', 'eyes', 'brows', 'teeth', 'hair',
-                           'suit', 'shoes') if N.get(k)]
+    P['ground'] = cylinder("ground", (0, 1.5, 0.004), 8.0, 0.022, GREEN(),
+                           vertices=56)
+    P['flea'] = build_flea((0.62, 0.05, 0))
+    P['building'] = build_building((1.95, 2.3, 0), height=9.0)
+    P['clouds'] = [build_cloud((-2.6, 2.6, 6.4), 1.15),
+                   build_cloud((1.9, 3.2, 7.6), 1.35),
+                   build_cloud((-1.2, 3.6, 8.6), 1.0),
+                   build_cloud((3.4, 2.4, 5.6), 0.9)]
+    P['melon'] = ellipsoid("melon", (-0.52, -0.18, 5.2), (0.23, 0.23, 0.29),
+                           MELON())
+    P['melon_splat'] = cylinder("melon_splat", (-0.52, -0.18, 0.015), 0.34,
+                                0.03, MELON_IN(), vertices=28)
+    P['dust'] = [ellipsoid(f"dust{i}", (0, 0, 0.1), (0.065, 0.055, 0.05),
+                           DUST()) for i in range(10)]
+    return cam, tgt, C, P
 
 # ------------------------------------------------------------- anim helpers
 
@@ -344,33 +157,11 @@ def cowlick(C, frame, droop=None, spike=None):
         kb['spike'].keyframe_insert("value", frame=frame)
 
 def expr_lag(C, name, frame):
-    """Expression now, cowlick follows 3 frames later with overshoot."""
     expression2(C, name, frame)
     if C.get('tuft') is not None:
         droop, spike = TUFT_STATES[name]
-        # re-key cowlick with lag + overshoot (overwrites expression2 keys)
         cowlick(C, frame + 3, droop * 1.18, min(spike * 1.22, 1.25))
         cowlick(C, frame + 9, droop, spike)
-
-def idle(C, f0, f1, loc, phase=0.0, amp=1.0):
-    """Breathing + weight shift overlay on spine01/head/root bob.
-    Only call where pose keys don't fight these channels."""
-    rig = C['rig']
-    f = f0
-    while f <= f1:
-        t = (f - f0) / 30.0
-        br = math.sin(t * 2 * math.pi / 2.6 + phase)      # breath ~2.6s
-        sw = math.sin(t * 2 * math.pi / 5.2 + phase * 1.7)  # weight shift
-        if 'spine01' in rig.pose.bones:
-            pb = rig.pose.bones['spine01']
-            pb.rotation_mode = 'XYZ'
-            pb.rotation_euler = (math.radians(1.6 * br * amp), 0,
-                                 math.radians(1.3 * sw * amp))
-            pb.keyframe_insert("rotation_euler", frame=f)
-        rig.location = (loc[0] + 0.018 * sw * amp, loc[1],
-                        loc[2] + 0.008 * br * amp)
-        rig.keyframe_insert("location", frame=f)
-        f += 6
 
 def blink(C, frames):
     kb = C['body'].data.shape_keys.key_blocks
@@ -381,583 +172,286 @@ def blink(C, frames):
                     kb[unit].value = v
                     kb[unit].keyframe_insert("value", frame=ff)
 
-def walk(C, f0, f1, p_from, p_to, yaw=0):
-    """Walk cycle: leg swing, arm counter-swing, bob, forward lean."""
-    steps = max(2, round((f1 - f0) / 13))
-    for i in range(steps * 2 + 1):
-        f = f0 + round(i * (f1 - f0) / (steps * 2))
-        u = i / (steps * 2)
-        ph = i * math.pi  # half-cycle per key
-        swing = 26 * math.sin(ph)
-        x = p_from[0] + (p_to[0] - p_from[0]) * u
-        y = p_from[1] + (p_to[1] - p_from[1]) * u
-        bob = 0.035 * abs(math.sin(ph))
-        P_(C, f, (x, y, bob), (0, 0, yaw),
-           **{'upperleg01.R': (swing, 0, -3),
-              'lowerleg01.R': (-max(0, -swing) * 1.15 - 6, 0, 0),
-              'upperleg01.L': (-swing, 0, 3),
-              'lowerleg01.L': (-max(0, swing) * 1.15 - 6, 0, 0),
-              'upperarm01.R': (-swing * 0.75, 0, 34),
-              'lowerarm01.R': (-20 - max(0, swing) * 0.4, 0, 0),
-              'upperarm01.L': (swing * 0.75, 0, -34),
-              'lowerarm01.L': (-20 - max(0, -swing) * 0.4, 0, 0),
-              'spine03': (5, 0, 2.5 * math.sin(ph)),
-              'head': (-3, 4 * math.sin(ph), 0)})
+def breathe(C, f0, f1, phase=0.0):
+    rig = C['rig']
+    f = f0
+    while f <= f1:
+        t = (f - f0) / 30.0
+        br = math.sin(t * 2 * math.pi / 2.4 + phase)
+        if 'spine01' in rig.pose.bones:
+            pb = rig.pose.bones['spine01']
+            pb.rotation_mode = 'XYZ'
+            pb.rotation_euler = (math.radians(1.7 * br), 0,
+                                 math.radians(1.1 * math.sin(t * 1.2 + phase)))
+            pb.keyframe_insert("rotation_euler", frame=f)
+        f += 6
 
-ARMS_UP = {'upperarm01.R': (148, 0, 30), 'lowerarm01.R': (-22, 0, 0),
-           'upperarm01.L': (148, 0, -30), 'lowerarm01.L': (-22, 0, 0)}
+ARMS_UP = {'upperarm01.R': (158, 0, 26), 'lowerarm01.R': (-16, 0, 0),
+           'upperarm01.L': (158, 0, -26), 'lowerarm01.L': (-16, 0, 0)}
+CROUCH = {'upperleg01.L': (-78, 0, -15), 'upperleg01.R': (-78, 0, 15),
+          'lowerleg01.L': (102, 0, 0), 'lowerleg01.R': (102, 0, 0),
+          'foot.L': (-24, 0, 0), 'foot.R': (-24, 0, 0),
+          'spine03': (34, 0, 0),
+          'upperarm01.L': (-46, 0, -24), 'upperarm01.R': (-46, 0, 24),
+          'lowerarm01.L': (-18, 0, 0), 'lowerarm01.R': (-18, 0, 0)}
 
 # ---------------------------------------------------------------- animate
 
-def animate(cam, tgt, C, N, P):
-    S = [shot_range(i) for i in range(1, 10)]
+def animate(cam, tgt, C, P):
+    flea, melon = P['flea'], P['melon']
 
-    show_group(P['sun'], S[1][0], S[1][1])
-    show_group(P['compass'], S[1][0], S[1][1])
-    show_group(P['cal'], S[2][0], S[2][1])
-    show_group(P['flip'], S[2][0], S[2][1])
-    show_group(P['planet'], S[3][0], S[3][1])
-    show_group(P['year_board'], S[3][0], S[3][1])
-    show_group(P['cake'], S[4][0], S[4][1])
-    show_group(P['flames'], S[4][0], S[4][1])
-    show_group(P['thermo'], S[5][0], S[5][1])
-    show_group([P['mercury']], S[5][0], S[5][1])
-    show_group(P['heat'], S[5][0], S[5][1])
-    show_group(P['sweat'], S[5][0], S[5][1])
-    show_group(P['acid'], S[6][0], S[6][1])
-    show_group(P['puffs'], S[6][0], S[6][1])
-    show_group(P['overhang'], S[6][0], S[6][1])
-    show_group(P['gauge'], S[7][0], S[7][1])
-    show_group([P['needle']], S[7][0], S[7][1])
-    # cake returns for finale
-    for o in P['cake'] + P['flames']:
-        for f, hidden in ((S[8][0], False),):
-            o.hide_render = hidden
-            o.hide_viewport = hidden
-            o.keyframe_insert("hide_render", frame=f)
-            o.keyframe_insert("hide_viewport", frame=f)
-    show_group(npc_objects(N), S[1][0], END)
-
-    # counters
-    def spin(texts, frames, end):
-        for i, t in enumerate(texts):
-            first = frames[i]
-            last = frames[i + 1] - 1 if i + 1 < len(frames) else end
-            show(t, first, last)
-    spin(P['cal_texts'], [S[2][0], S[2][0] + 42, S[2][0] + 84,
-                          S[2][0] + 126, S[2][0] + 152], S[2][1])
-    spin(P['year_texts'], [S[3][0] + 30, S[3][0] + 95, S[3][0] + 140],
-         S[3][1])
-
-    # clouds drift slowly (parallax life)
-    for i, cl in enumerate(P['clouds']):
-        x, y, z = cl.location
-        drift = 1.6 + (i % 4) * 0.7
-        key_loc(cl, 1, (x, y, z))
-        key_loc(cl, END, (x + drift, y, z))
-
-    # calendar pages flip
-    for i, pg in enumerate(P['flip']):
-        f0 = S[2][0] + 18 + i * 26
-        key_rot(pg, f0, (0, 0, 0))
-        key_rot(pg, f0 + 9, (-58, 0, 0))
-        key_rot(pg, f0 + 17, (-112, 0, 0))
-        key_loc(pg, f0, (0, -0.05, 2.62))
-        key_loc(pg, f0 + 17, (0, -0.05, 0.55))
-
-    # sun rises in the WEST (left), big and slow
-    key_loc(P['sun_g'], S[1][0], (-9.5, 34, 0.8))
-    key_loc(P['sun_g'], S[1][0] + 70, (-9.5, 34, 3.9))
-    key_loc(P['sun_g'], S[1][1], (-9.5, 34, 5.6))
-
-    # planet slow rotation feel via band drift + orbit
-    key_rot(P['planet_g'], S[3][0], (0, 0, 0))
-    key_rot(P['planet_g'], S[3][1], (0, 0, 7))
-
-    # thermometer mercury climbs to the top
-    key_scale(P['mercury'], S[5][0] + 8, (1, 1, 1))
-    key_loc(P['mercury'], S[5][0] + 8, (0, -0.13, 0.55))
-    key_scale(P['mercury'], S[5][0] + 62, (1, 1, 8.6))
-    key_loc(P['mercury'], S[5][0] + 62, (0, -0.13, 1.72))
-    key_scale(P['mercury'], S[5][1], (1, 1, 9.2))
-    key_loc(P['mercury'], S[5][1], (0, -0.13, 1.81))
-
-    # heat waves rise + fade scale loop
-    for i, h in enumerate(P['heat']):
-        x, y, z = h.location
-        f = S[5][0] + (i * 9) % 40
-        while f < S[5][1] - 24:
-            key_loc(h, f, (x, y, z))
-            key_scale(h, f, 0.75)
-            key_loc(h, f + 24, (x + 0.12, y, z + 1.15))
-            key_scale(h, f + 24, 1.25)
-            f += 30
-
-    # acid streaks fall and dissolve above ground (virga)
-    for i, a in enumerate(P['acid']):
-        x, y, z = a.location
-        f = S[6][0] + (i * 5) % 26
-        while f < S[6][1] - 18:
-            key_loc(a, f, (x, y, z))
-            key_scale(a, f, 1.0)
-            key_loc(a, f + 17, (x - 0.22, y, z - 1.85))
-            key_scale(a, f + 17, (0.45, 0.45, 0.35))
-            f += 24
-    for i, pf in enumerate(P['puffs']):
-        x, y, z = pf.location
-        key_scale(pf, S[6][0] + i * 3, 0.7)
-        key_scale(pf, S[6][0] + 20 + i * 3, 1.25)
-        key_loc(pf, S[6][0], (x, y, z))
-        key_loc(pf, S[6][1], (x - 0.5, y, z + 0.22))
-
-    # gauge needle sweeps to red
-    key_rot(P['needle'], S[7][0] + 6, (0, 118, 0))
-    key_loc(P['needle'], S[7][0] + 6, (0, -0.22, 2.05))
-    key_rot(P['needle'], S[7][0] + 44, (0, -96, 0))
-    key_rot(P['needle'], S[7][0] + 56, (0, -108, 0))
-    key_rot(P['needle'], S[7][1], (0, -100, 0))
-
-    # candle flames flicker; blown out in finale
-    for i, fl in enumerate(P['flames']):
-        f = S[4][0]
-        while f < S[4][1]:
-            key_scale(fl, f, (1, 1, 1 + 0.16 * math.sin(f * 0.9 + i * 2.1)))
-            f += 5
-        key_scale(fl, S[8][0], 1.0)
-        key_scale(fl, S[8][0] + 34, 1.12)
-        key_scale(fl, S[8][0] + 44, (0.25, 0.25, 0.1))
-        key_scale(fl, S[8][0] + 52, 0.001)
-        key_scale(fl, END, 0.001)
-
-    animate_hero(C, S)
-    animate_npc(N, S)
-    animate_camera(cam, tgt, S)
-    blink(C, [70, 210, 390, 560, 700, 845, 960])
-    blink(N, [180, 480, 760, 1010])
-
-    # bezier everywhere (no linear robot motion)
-    for obj in bpy.data.objects:
-        if obj.animation_data and obj.animation_data.action:
-            for fc in obj.animation_data.action.fcurves:
-                for kp in fc.keyframe_points:
-                    kp.interpolation = 'BEZIER'
-                    kp.handle_left_type = 'AUTO_CLAMPED'
-                    kp.handle_right_type = 'AUTO_CLAMPED'
-
-def animate_hero(C, S):
-    # S1 hook: tiny on vast plain, walks in, looks around, curious
-    walk(C, S[0][0], S[0][0] + 52, (-2.3, 0.4, 0), (-0.55, 0.15, 0), yaw=-18)
-    P_(C, S[0][0] + 58, (-0.55, 0.15, 0.02), (0, 0, -6),
-       **{'spine03': (4, 0, 0), 'head': (-8, -20, 4)})
-    expr_lag(C, 'curious', S[0][0] + 56)
-    P_(C, S[0][0] + 78, (-0.55, 0.15, 0), (0, 0, 10),
-       **{'upperarm01.R': (64, 0, 42), 'lowerarm01.R': (-16, 0, 0),
-          'head': (-14, 24, -5), 'spine03': (-3, 0, 3)})
-    P_(C, S[0][1], (-0.55, 0.15, 0), (0, 0, 4),
-       **{'upperarm01.R': (30, 0, 40), 'lowerarm01.R': (-26, 0, 0),
-          'head': (-10, 8, 0)})
-    expr_lag(C, 'smile', S[0][1] - 8)
-    idle(C, S[0][0] + 56, S[0][1], (-0.55, 0.15, 0), phase=0.4)
-
-    # S2 sun rises west: point east (expecting), sun comes up west,
-    # head whips around, confused, cowlick wiggle
-    P_(C, S[1][0], (-0.7, 0.1, 0), (0, 0, 22),
-       **{'upperarm01.L': (72, 0, -58), 'lowerarm01.L': (-8, 0, 0),
-          'head': (-16, 34, 0), 'spine03': (-4, 0, -4)})
-    expr_lag(C, 'smile', S[1][0] + 4)
-    P_(C, S[1][0] + 46, (-0.7, 0.1, 0), (0, 0, 22),
-       **{'upperarm01.L': (66, 0, -52), 'lowerarm01.L': (-20, 0, 0),
-          'head': (-10, 18, 6)})
-    expr_lag(C, 'curious', S[1][0] + 48)
-    # whip turn to the west (anticipation dip, fast turn, settle)
-    P_(C, S[1][0] + 62, (-0.7, 0.1, -0.03), (0, 0, 30),
-       **{'spine03': (7, 0, 0), 'head': (4, 30, 0),
-          'upperleg01.R': (10, 0, -5), 'lowerleg01.R': (-16, 0, 0)})
-    P_(C, S[1][0] + 74, (-0.7, 0.1, 0.03), (0, 0, -34),
-       **{'upperarm01.R': (84, 0, 46), 'lowerarm01.R': (-10, 0, 0),
-          'upperarm01.L': (24, 0, -44), 'lowerarm01.L': (-38, 0, 0),
-          'head': (-18, -30, -6), 'spine03': (-5, 0, 5)})
-    expr_lag(C, 'shocked', S[1][0] + 72)
-    head_squash(C, S[1][0] + 70, 1.0, 1.0)
-    head_squash(C, S[1][0] + 78, 0.90, 1.17)
-    head_squash(C, S[1][0] + 92, 1.0, 1.0)
-    # confused head tilt + cowlick wiggle
-    P_(C, S[1][0] + 104, (-0.7, 0.1, 0), (0, 0, -28),
-       **{'upperarm01.R': (58, 0, 40), 'lowerarm01.R': (-44, 0, 0),
-          'head': (-12, -22, 14), 'spine03': (2, 0, 6)})
-    expr_lag(C, 'worried', S[1][0] + 102)
-    for f, d in ((S[1][0] + 108, 0.55), (S[1][0] + 116, 0.12),
-                 (S[1][0] + 124, 0.55), (S[1][0] + 134, 0.25)):
-        cowlick(C, f, droop=d, spike=0.0)
-    P_(C, S[1][1], (-0.7, 0.1, 0), (0, 0, -24),
-       **{'upperarm01.R': (44, 0, 38), 'lowerarm01.R': (-30, 0, 0),
-          'head': (-14, -18, 8)})
-    idle(C, S[1][0] + 104, S[1][1], (-0.7, 0.1, 0), phase=1.2)
-
-    # S3 calendar: watches pages flip, foot tap, slumps as 243 lands
-    P_(C, S[2][0], (-0.85, 0.05, 0), (0, 0, -16),
-       **{'upperarm01.R': (52, 0, 44), 'lowerarm01.R': (-18, 0, 0),
-          'head': (-12, -24, 0)})
-    expr_lag(C, 'curious', S[2][0] + 6)
-    for i, f in enumerate(range(S[2][0] + 30, S[2][0] + 140, 18)):
-        tap = 16 if i % 2 == 0 else 2
-        P_(C, f, (-0.85, 0.05, 0), (0, 0, -16),
-           **{'upperleg01.R': (tap, 0, -4), 'lowerleg01.R': (-tap - 4, 0, 0),
-              'upperarm01.R': (46, 0, 40), 'lowerarm01.R': (-30, 0, 0),
-              'upperarm01.L': (18, 0, -42), 'lowerarm01.L': (-52, 0, 0),
-              'head': (-8 + (i % 3) * 3, -20, 5), 'spine03': (3, 0, 2)})
-    expr_lag(C, 'worried', S[2][0] + 96)
-    # slump on 243
-    P_(C, S[2][0] + 150, (-0.85, 0.05, -0.04), (0, 0, -12),
-       **{'spine03': (16, 0, 0), 'head': (22, -8, 0),
-          'upperarm01.R': (8, 0, 36), 'lowerarm01.R': (-8, 0, 0),
-          'upperarm01.L': (8, 0, -36), 'lowerarm01.L': (-8, 0, 0),
-          'upperleg01.R': (8, 0, -5), 'lowerleg01.R': (-14, 0, 0),
-          'upperleg01.L': (8, 0, 5), 'lowerleg01.L': (-14, 0, 0)})
-    expr_lag(C, 'sleepy', S[2][0] + 152)
-    P_(C, S[2][1], (-0.85, 0.05, -0.02), (0, 0, -10),
-       **{'spine03': (12, 0, 0), 'head': (16, -4, 6)})
-    idle(C, S[2][0] + 152, S[2][1], (-0.85, 0.05, -0.03), phase=2.0,
-         amp=0.7)
-
-    # S4 year 225: perks up, counts on fingers, mind-blown at 225
-    P_(C, S[3][0], (-1.15, -0.1, 0), (0, 0, 8),
-       **{'spine03': (8, 0, 0), 'head': (10, 10, 0)})
-    expr_lag(C, 'curious', S[3][0] + 10)
-    P_(C, S[3][0] + 34, (-1.15, -0.1, 0.02), (0, 0, 6),
-       **{'upperarm01.R': (70, 0, 30), 'lowerarm01.R': (-58, 0, 0),
-          'wrist.R': (0, 0, -18), 'head': (-6, 18, -6),
-          'spine03': (-3, 0, 0)})
-    for i, f in enumerate((S[3][0] + 62, S[3][0] + 88, S[3][0] + 114)):
-        P_(C, f, (-1.15, -0.1, 0.01 * (i % 2)), (0, 0, 6),
-           **{'upperarm01.R': (72, 0, 30), 'lowerarm01.R': (-60, 0, 0),
-              'wrist.R': (0, 0, -30 - i * 14),
-              'head': (-8, 20, -8 + i * 4), 'spine03': (-4, 0, 2)})
-    # mind-blown: crouch anticipation, jump, arms up, squash land
-    P_(C, S[3][0] + 138, (-1.15, -0.1, -0.09), (0, 0, 4),
-       **{'spine03': (14, 0, 0), 'head': (12, 6, 0),
-          'upperleg01.R': (26, 0, -6), 'lowerleg01.R': (-38, 0, 0),
-          'upperleg01.L': (26, 0, 6), 'lowerleg01.L': (-38, 0, 0),
-          'upperarm01.R': (-16, 0, 40), 'upperarm01.L': (-16, 0, -40)})
-    P_(C, S[3][0] + 150, (-1.15, -0.1, 0.34), (0, 0, 2),
-       **dict(ARMS_UP, **{'head': (-16, 0, 0), 'spine03': (-8, 0, 0),
-                          'upperleg01.R': (30, 0, -10),
-                          'lowerleg01.R': (-44, 0, 0),
-                          'upperleg01.L': (-12, 0, 10),
-                          'lowerleg01.L': (-26, 0, 0)}))
-    expr_lag(C, 'shocked', S[3][0] + 146)
-    head_squash(C, S[3][0] + 148, 0.90, 1.18)
-    P_(C, S[3][0] + 164, (-1.15, -0.1, -0.06), (0, 0, 4),
-       **{'spine03': (12, 0, 0), 'head': (10, 4, 0),
-          'upperleg01.R': (22, 0, -6), 'lowerleg01.R': (-34, 0, 0),
-          'upperleg01.L': (22, 0, 6), 'lowerleg01.L': (-34, 0, 0),
-          'upperarm01.R': (60, 0, 52), 'lowerarm01.R': (-30, 0, 0),
-          'upperarm01.L': (60, 0, -52), 'lowerarm01.L': (-30, 0, 0)})
-    head_squash(C, S[3][0] + 164, 1.13, 0.87)
-    head_squash(C, S[3][0] + 178, 1.0, 1.0)
-    P_(C, S[3][1], (-1.15, -0.1, 0), (0, 0, 6),
-       **{'upperarm01.R': (44, 0, 44), 'lowerarm01.R': (-24, 0, 0),
-          'head': (-12, 14, 0)})
-    expr_lag(C, 'smile', S[3][1] - 14)
-    idle(C, S[3][0] + 178, S[3][1], (-1.15, -0.1, 0), phase=0.8)
-
-    # S5 celebration: celebration bounce beside giant cake, claps, points sun
-    base = (-0.35, -0.15, 0)
-    for i, f in enumerate(range(S[4][0], S[4][0] + 58, 14)):
-        up = i % 2 == 0
-        P_(C, f, (base[0], base[1], 0.16 if up else -0.05), (0, 0, -8),
-           **dict(ARMS_UP if up else
-                  {'upperarm01.R': (36, 0, 48), 'lowerarm01.R': (-40, 0, 0),
-                   'upperarm01.L': (36, 0, -48),
-                   'lowerarm01.L': (-40, 0, 0)},
-                  **{'head': (-14 if up else 6, 0, 0),
-                     'spine03': (-6 if up else 10, 0, 0),
-                     'upperleg01.R': (24 if up else 18, 0, -7),
-                     'lowerleg01.R': (-38 if up else -28, 0, 0),
-                     'upperleg01.L': (-8 if up else 18, 0, 7),
-                     'lowerleg01.L': (-24 if up else -28, 0, 0)}))
-    expr_lag(C, 'smile', S[4][0] + 6)
-    # point at still-up sun, grin
-    P_(C, S[4][0] + 66, base, (0, 0, -20),
-       **{'upperarm01.R': (96, 0, 38), 'lowerarm01.R': (-6, 0, 0),
-          'head': (-20, -26, 0), 'spine03': (-6, 0, 4)})
-    P_(C, S[4][1], base, (0, 0, -14),
-       **{'upperarm01.R': (70, 0, 40), 'lowerarm01.R': (-22, 0, 0),
-          'head': (-14, -16, 6)})
-    expr_lag(C, 'smile', S[4][1] - 6)
-    idle(C, S[4][0] + 66, S[4][1], base, phase=1.6, amp=1.2)
-
-    # S6 heat: fans himself faster, wipes brow, cowlick wilts, sweat
-    base = (-0.5, 0.0, 0)
-    P_(C, S[5][0], base, (0, 0, 6),
-       **{'spine03': (6, 0, 0), 'head': (8, 10, 0)})
-    expr_lag(C, 'worried', S[5][0] + 14)
-    f = S[5][0] + 30
-    i = 0
-    while f < S[5][1] - 26:
-        fast = f > S[5][0] + 78
-        P_(C, f, (base[0], base[1], 0.01 * (i % 2)), (0, 0, 6),
-           **{'upperarm01.R': (88, 0, 34),
-              'lowerarm01.R': (-96 if i % 2 == 0 else -38, 0, 0),
-              'wrist.R': (0, 0, 34 if i % 2 == 0 else -30),
-              'upperarm01.L': (14, 0, -40), 'lowerarm01.L': (-24, 0, 0),
-              'head': (10, 14, 8), 'spine03': (9, 0, 3)})
-        f += 7 if fast else 10
-        i += 1
-    # wipe brow, tongue-out strain
-    P_(C, S[5][1] - 20, base, (0, 0, 4),
-       **{'upperarm01.L': (118, 0, -30), 'lowerarm01.L': (-128, 0, 0),
-          'head': (16, -6, -8), 'spine03': (12, 0, -3)})
-    expr_lag(C, 'strained', S[5][1] - 24)
-    cowlick(C, S[5][0] + 40, droop=0.45, spike=0.0)
-    cowlick(C, S[5][0] + 84, droop=0.85, spike=0.0)
-    cowlick(C, S[5][1], droop=1.0, spike=0.0)
-    P_(C, S[5][1], base, (0, 0, 4),
-       **{'spine03': (14, 0, 0), 'head': (18, 0, 6),
-          'upperarm01.R': (10, 0, 36), 'lowerarm01.L': (10, 0, -36)})
-    # sweat drops arc off his head
-    for i, sw in enumerate(C_sweat):
-        f0 = S[5][0] + 44 + i * 13
-        sx = -0.5 + (0.16 if i % 2 else -0.16)
-        key_loc(sw, f0, (sx, -0.12, 1.62))
-        key_scale(sw, f0, 0.4)
-        key_loc(sw, f0 + 9, (sx + (0.34 if i % 2 else -0.34), -0.2, 1.78))
-        key_scale(sw, f0 + 9, 1.0)
-        key_loc(sw, f0 + 18, (sx + (0.52 if i % 2 else -0.52), -0.24, 1.30))
-        key_scale(sw, f0 + 18, 0.7)
-
-    # S7 acid virga: dodges side to side under overhang, looks up
-    for i, f in enumerate((S[6][0], S[6][0] + 12, S[6][0] + 24)):
-        x = -0.55 + (-0.34 if i % 2 == 0 else 0.30)
-        P_(C, f, (x, -0.1, 0.02 if i == 1 else -0.03),
-           (0, 0, -14 if i % 2 == 0 else 16),
-           **{'upperarm01.R': (104, 0, 44), 'lowerarm01.R': (-118, 0, 0),
-              'upperarm01.L': (104, 0, -44), 'lowerarm01.L': (-118, 0, 0),
-              'head': (-24, -12 if i % 2 == 0 else 14, 0),
-              'spine03': (-6, 0, 6 if i % 2 == 0 else -6),
-              'upperleg01.R': (20, 0, -8), 'lowerleg01.R': (-30, 0, 0),
-              'upperleg01.L': (-10, 0, 8), 'lowerleg01.L': (-18, 0, 0)})
-    expr_lag(C, 'worried', S[6][0] + 6)
-    P_(C, S[6][1], (-0.55, -0.1, 0), (0, 0, 0),
-       **{'upperarm01.R': (88, 0, 40), 'lowerarm01.R': (-104, 0, 0),
-          'upperarm01.L': (88, 0, -40), 'lowerarm01.L': (-104, 0, 0),
-          'head': (-20, 0, 8), 'spine03': (-4, 0, 0)})
-    expr_lag(C, 'strained', S[6][1] - 8)
-
-    # S8 pressure: squashed flat by invisible weight, pop back overshoot
-    base = (-0.75, 0.0, 0)
-    P_(C, S[7][0], base, (0, 0, 6), **{'head': (-8, 16, 0)})
-    expr_lag(C, 'curious', S[7][0] + 8)
+    expr_lag(C, 'curious', 1)
+    P_(C, 1, (-0.25, 0, 0), (0, 0, 6),
+       **{'upperarm01.R': (52, 0, 18), 'lowerarm01.R': (-24, 0, 0),
+          'head': (4, -14, 0)})
+    P_(C, 26, (-0.25, 0, 0.012), (0, 0, 4),
+       **{'upperarm01.R': (66, 0, 14), 'lowerarm01.R': (-10, 0, 0),
+          'head': (6, -26, 4), 'spine03': (4, -6, 0)})
+    expr_lag(C, 'smile', 40)
+    P_(C, 52, (-0.25, 0, 0), (0, 0, 6),
+       **{'upperarm01.R': (40, 0, 26), 'lowerarm01.R': (-38, 0, 0),
+          'upperarm01.L': (24, 0, -30), 'head': (2, -8, -3)})
+    P_(C, 78, (-0.25, 0, 0.01), (0, 0, 8),
+       **{'upperarm01.R': (58, 0, 16), 'lowerarm01.R': (-16, 0, 0),
+          'head': (8, -30, 3), 'spine03': (6, -8, 0)})
+    P_(C, 104, (-0.18, 0, -0.10), (0, 0, 10),
+       **{'upperleg01.L': (-26, 0, 4), 'upperleg01.R': (-26, 0, -4),
+          'lowerleg01.L': (34, 0, 0), 'lowerleg01.R': (34, 0, 0),
+          'spine03': (26, -10, 0), 'head': (10, -18, 0),
+          'upperarm01.R': (72, 0, 8), 'lowerarm01.R': (-30, 0, 0),
+          'upperarm01.L': (-20, 0, -34)})
+    expr_lag(C, 'curious', 112)
+    P_(C, 132, (-0.18, 0, -0.12), (0, 0, 10),
+       **{'upperleg01.L': (-30, 0, 4), 'upperleg01.R': (-30, 0, -4),
+          'lowerleg01.L': (38, 0, 0), 'lowerleg01.R': (38, 0, 0),
+          'spine03': (30, -12, 2), 'head': (12, -22, -4),
+          'upperarm01.R': (80, 0, 4), 'lowerarm01.R': (-44, 0, 0),
+          'upperarm01.L': (-26, 0, -30)})
+    P_(C, 158, (-0.2, 0, -0.06), (0, 0, 8),
+       **{'upperleg01.L': (-16, 0, 4), 'upperleg01.R': (-16, 0, -4),
+          'lowerleg01.L': (20, 0, 0), 'lowerleg01.R': (20, 0, 0),
+          'spine03': (16, -8, 0), 'head': (6, -24, 0),
+          'upperarm01.R': (62, 0, 12), 'lowerarm01.R': (-24, 0, 0)})
+    expr_lag(C, 'shocked', 172)
+    head_squash(C, 172, 1.1, 0.9)
+    head_squash(C, 184, 0.94, 1.1)
+    head_squash(C, 198, 1.0, 1.0)
+    P_(C, 178, (-0.34, 0, 0.02), (0, 0, 2),
+       **{'spine03': (-8, 6, 0), 'head': (-16, -20, 0),
+          'upperarm01.L': (38, 0, -52), 'upperarm01.R': (38, 0, 52),
+          'lowerarm01.L': (-30, 0, 0), 'lowerarm01.R': (-30, 0, 0)})
+    P_(C, 205, (-0.34, 0, 0), (0, 0, -4),
+       **{'spine03': (-10, 10, 0), 'head': (-26, 6, 0),
+          'upperarm01.L': (52, 0, -58), 'upperarm01.R': (52, 0, 58),
+          'lowerarm01.L': (-36, 0, 0), 'lowerarm01.R': (-36, 0, 0)})
+    P_(C, 238, (-0.3, 0, 0), (0, 0, -8),
+       **{'spine03': (-4, 8, 0), 'head': (-8, 30, 0),
+          'upperarm01.L': (30, 0, -48), 'upperarm01.R': (30, 0, 48),
+          'lowerarm01.L': (-24, 0, 0), 'lowerarm01.R': (-24, 0, 0)})
+    expr_lag(C, 'smile', 252)
+    P_(C, 266, (-0.22, 0, 0), (0, 0, 0),
+       **{'head': (2, 12, -4), 'upperarm01.R': (34, 0, 30),
+          'lowerarm01.R': (-52, 0, 0)})
+    expr_lag(C, 'strained', 292)
+    P_(C, 292, (-0.1, 0, -0.30), (0, 0, 0),
+       **{**CROUCH, 'head': (-14, 0, 0)})
+    for i, f in enumerate(range(300, 349, 6)):
+        j = 0.012 if i % 2 else -0.012
+        P_(C, f, (-0.1 + j, 0, -0.44 + abs(j)), (0, 0, j * 160),
+           **{**CROUCH, 'head': (-16, j * 300, 0),
+              'spine03': (38, 0, j * 220)})
+    expr_lag(C, 'shocked', 350)
+    head_squash(C, 350, 0.9, 1.16)
+    head_squash(C, 372, 1.0, 1.0)
+    P_(C, 356, (-0.02, 0, 0.55), (-6, 0, 0),
+       **{**ARMS_UP, 'upperleg01.L': (14, 0, 4), 'upperleg01.R': (10, 0, -4),
+          'lowerleg01.L': (18, 0, 0), 'lowerleg01.R': (26, 0, 0),
+          'head': (-12, 0, 0), 'spine03': (-8, 0, 0)})
+    P_(C, 386, (0.18, 0, 2.5), (-4, 0, 0),
+       **{**ARMS_UP, 'upperleg01.L': (8, 0, 5), 'upperleg01.R': (16, 0, -5),
+          'lowerleg01.L': (30, 0, 0), 'lowerleg01.R': (16, 0, 0),
+          'head': (-6, -14, 0)})
+    P_(C, 420, (0.34, 0, 4.7), (-2, 0, 2),
+       **{'upperarm01.L': (132, 0, -52), 'upperarm01.R': (132, 0, 52),
+          'lowerarm01.L': (-28, 0, 0), 'lowerarm01.R': (-28, 0, 0),
+          'upperleg01.L': (-12, 0, 7), 'upperleg01.R': (18, 0, -7),
+          'lowerleg01.L': (36, 0, 0), 'lowerleg01.R': (22, 0, 0),
+          'head': (4, -20, 0)})
+    expr_lag(C, 'smile', 452)
+    P_(C, 458, (0.44, 0, 6.55), (0, 0, 3),
+       **{'upperarm01.L': (96, 0, -66), 'upperarm01.R': (96, 0, 66),
+          'lowerarm01.L': (-34, 0, 0), 'lowerarm01.R': (-34, 0, 0),
+          'upperleg01.L': (-20, 0, 8), 'upperleg01.R': (14, 0, -8),
+          'lowerleg01.L': (44, 0, 0), 'lowerleg01.R': (28, 0, 0),
+          'head': (10, -16, -4), 'spine03': (6, -6, 0)})
+    P_(C, 498, (0.5, 0, 7.25), (0, 0, -3),
+       **{'upperarm01.L': (70, 0, -74), 'upperarm01.R': (70, 0, 74),
+          'lowerarm01.L': (-22, 0, 0), 'lowerarm01.R': (-22, 0, 0),
+          'upperleg01.L': (-26, 0, 9), 'upperleg01.R': (8, 0, -9),
+          'lowerleg01.L': (52, 0, 0), 'lowerleg01.R': (34, 0, 0),
+          'head': (16, 10, 4), 'spine03': (10, 5, 0)})
+    P_(C, 540, (0.52, 0, 7.05), (0, 0, 2),
+       **{'upperarm01.L': (84, 0, -70), 'upperarm01.R': (84, 0, 70),
+          'lowerarm01.L': (-40, 0, 0), 'lowerarm01.R': (-40, 0, 0),
+          'upperleg01.L': (-18, 0, 8), 'upperleg01.R': (16, 0, -8),
+          'lowerleg01.L': (40, 0, 0), 'lowerleg01.R': (24, 0, 0),
+          'head': (24, -6, 0), 'spine03': (14, 0, 0)})
+    expr_lag(C, 'worried', 566)
+    P_(C, 578, (0.5, 0, 6.6), (4, 0, 0),
+       **{'upperarm01.L': (110, 0, -60), 'upperarm01.R': (110, 0, 60),
+          'lowerarm01.L': (-46, 0, 0), 'lowerarm01.R': (-46, 0, 0),
+          'head': (30, 0, 0), 'spine03': (18, 0, 0),
+          'upperleg01.L': (-30, 0, 8), 'upperleg01.R': (-6, 0, -8),
+          'lowerleg01.L': (58, 0, 0), 'lowerleg01.R': (40, 0, 0)})
+    expr_lag(C, 'shocked', 606)
+    cowlick(C, 610, droop=0.0, spike=1.2)
+    fall = [(612, 5.7), (640, 4.6), (666, 3.3), (690, 2.0), (708, 1.0),
+            (720, 0.28)]
+    for i, (f, z) in enumerate(fall):
+        ph = i * 2.2
+        P_(C, f, (0.46 - i * 0.03, 0, z), (10 + i * 2, 0, math.sin(ph) * 7),
+           **{'upperarm01.L': (120 + 55 * math.sin(ph), 0, -48),
+              'upperarm01.R': (120 + 55 * math.sin(ph + math.pi), 0, 48),
+              'lowerarm01.L': (-30 - 24 * math.cos(ph), 0, 0),
+              'lowerarm01.R': (-30 + 24 * math.cos(ph), 0, 0),
+              'upperleg01.L': (-34 + 30 * math.sin(ph + 1), 0, 9),
+              'upperleg01.R': (-34 + 30 * math.sin(ph + 1 + math.pi), 0, -9),
+              'lowerleg01.L': (56 + 26 * math.cos(ph), 0, 0),
+              'lowerleg01.R': (56 - 26 * math.cos(ph), 0, 0),
+              'head': (18, math.sin(ph) * 14, 0),
+              'spine03': (16, 0, math.sin(ph) * 6)})
+    expr_lag(C, 'strained', 722)
     rig = C['rig']
-    for f, sc in ((S[7][0] + 18, (1, 1, 1)), (S[7][0] + 40, (1.16, 1.10, 0.72)),
-                  (S[7][0] + 58, (1.34, 1.18, 0.52)),
-                  (S[7][0] + 72, (1.38, 1.20, 0.48)),
-                  (S[7][0] + 84, (0.86, 0.92, 1.22)),
-                  (S[7][0] + 94, (1.05, 1.02, 0.94)),
-                  (S[7][1], (1, 1, 1))):
-        rig.scale = sc
+    for f, s in ((718, (1, 1, 1)), (724, (1.3, 1.3, 0.52)),
+                 (736, (1.24, 1.24, 0.6)), (750, (0.92, 0.92, 1.14)),
+                 (764, (1.04, 1.04, 0.96)), (780, (1, 1, 1))):
+        rig.scale = s
         rig.keyframe_insert("scale", frame=f)
-    P_(C, S[7][0] + 44, base, (0, 0, 6),
-       **{'spine03': (18, 0, 0), 'head': (20, 8, 0),
-          'upperarm01.R': (26, 0, 58), 'lowerarm01.R': (-44, 0, 0),
-          'upperarm01.L': (26, 0, -58), 'lowerarm01.L': (-44, 0, 0),
-          'upperleg01.R': (30, 0, -12), 'lowerleg01.R': (-46, 0, 0),
-          'upperleg01.L': (30, 0, 12), 'lowerleg01.L': (-46, 0, 0)})
-    expr_lag(C, 'strained', S[7][0] + 40)
-    P_(C, S[7][0] + 86, (base[0], base[1], 0.22), (0, 0, 2),
-       **dict(ARMS_UP, **{'head': (-18, 0, 0), 'spine03': (-10, 0, 0),
-                          'upperleg01.R': (26, 0, -9),
-                          'lowerleg01.R': (-40, 0, 0),
-                          'upperleg01.L': (-10, 0, 9),
-                          'lowerleg01.L': (-22, 0, 0)}))
-    expr_lag(C, 'shocked', S[7][0] + 82)
-    P_(C, S[7][1], base, (0, 0, 5),
-       **{'spine03': (6, 0, 0), 'head': (8, 10, 6),
-          'upperarm01.R': (34, 0, 44), 'lowerarm01.R': (-30, 0, 0)})
-    expr_lag(C, 'worried', S[7][1] - 8)
-    cowlick(C, S[7][0] + 60, droop=0.9, spike=0.0)
-    cowlick(C, S[7][0] + 88, droop=0.0, spike=1.1)
-    cowlick(C, S[7][1], droop=0.35, spike=0.1)
+    P_(C, 724, (0.28, 0, 0.02), (0, 0, 0),
+       **{'upperleg01.L': (-22, 0, -15), 'upperleg01.R': (-22, 0, 15),
+          'lowerleg01.L': (20, 0, 0), 'lowerleg01.R': (20, 0, 0),
+          'spine03': (22, 0, 0), 'head': (14, 0, 0),
+          'upperarm01.L': (24, 0, -72), 'upperarm01.R': (24, 0, 72),
+          'lowerarm01.L': (-14, 0, 0), 'lowerarm01.R': (-14, 0, 0)})
+    P_(C, 750, (0.28, 0, 0.16), (0, 0, -4),
+       **{'upperleg01.L': (-30, 0, -12), 'upperleg01.R': (-30, 0, 12),
+          'lowerleg01.L': (44, 0, 0), 'lowerleg01.R': (44, 0, 0),
+          'spine03': (12, 0, 6), 'head': (6, 18, 10),
+          'upperarm01.L': (44, 0, -64), 'upperarm01.R': (44, 0, 64),
+          'lowerarm01.L': (-38, 0, 0), 'lowerarm01.R': (-38, 0, 0)})
+    expr_lag(C, 'smile', 768)
+    cowlick(C, 770, droop=0.9, spike=0.0)
+    P_(C, 772, (0.28, 0, 0.02), (0, 0, 3),
+       **{'spine03': (4, 0, -5), 'head': (2, -10, -8),
+          'upperarm01.R': (64, 0, 22), 'lowerarm01.R': (-58, 0, 0),
+          'upperarm01.L': (10, 0, -40), 'lowerarm01.L': (-20, 0, 0)})
+    P_(C, 800, (0.28, 0, 0), (0, 0, 0),
+       **{'spine03': (2, 0, 2), 'head': (0, -4, 3),
+          'upperarm01.R': (38, 0, 58), 'lowerarm01.R': (-30, 0, 0),
+          'upperarm01.L': (14, 0, -38), 'lowerarm01.L': (-24, 0, 0)})
+    breathe(C, 1, 266)
+    breathe(C, 452, 565, phase=1.3)
+    breathe(C, 772, 800, phase=2.1)
+    blink(C, [58, 148, 262, 472, 532, 786])
 
-    # S9 finale: blow candles, grin at camera, wave, still morning
-    base = (-0.55, -0.35, 0)
-    P_(C, S[8][0], base, (0, 0, -18),
-       **{'spine03': (10, 0, 0), 'head': (4, -20, 0),
-          'upperarm01.R': (40, 0, 42), 'lowerarm01.R': (-36, 0, 0)})
-    expr_lag(C, 'smile', S[8][0] + 6)
-    # big inhale (anticipation) then blow
-    P_(C, S[8][0] + 26, (base[0], base[1], 0.02), (0, 0, -18),
-       **{'spine03': (-7, 0, 0), 'head': (-14, -18, 0),
-          'upperarm01.R': (22, 0, 52), 'upperarm01.L': (22, 0, -52)})
-    P_(C, S[8][0] + 40, (base[0] + 0.12, base[1], 0.0), (0, 0, -22),
-       **{'spine03': (20, 0, 0), 'head': (16, -22, 0),
-          'upperarm01.R': (-8, 0, 44), 'upperarm01.L': (-8, 0, -44)})
-    expr_lag(C, 'strained', S[8][0] + 38)
-    # turn to camera, gap-tooth grin, wave
-    P_(C, S[8][0] + 56, base, (0, 0, 4),
-       **{'upperarm01.R': (128, 0, 36), 'lowerarm01.R': (-18, 0, 22),
-          'head': (-6, 6, -6), 'spine03': (-3, 0, 0)})
-    expr_lag(C, 'smile', S[8][0] + 54)
-    for i, f in enumerate((S[8][0] + 64, S[8][0] + 72)):
-        P_(C, f, base, (0, 0, 4),
-           **{'upperarm01.R': (128, 0, 36),
-              'lowerarm01.R': (-18, 0, -26 if i == 0 else 26),
-              'head': (-6, 6, -6 if i == 0 else 6)})
-    P_(C, END, base, (0, 0, 2),
-       **{'upperarm01.R': (96, 0, 42), 'lowerarm01.R': (-24, 0, 0),
-          'head': (-8, 2, 4), 'spine03': (-2, 0, 0)})
-    expr_lag(C, 'smile', END - 6)
-    idle(C, S[8][0] + 56, END, base, phase=0.2, amp=1.1)
+    for f, loc, rot, scl in [
+            (1, (0.62, 0.05, 0), (0, 0, 12), (1, 1, 1)),
+            (60, (0.62, 0.05, 0.012), (0, 0, 16), (1, 1, 0.97)),
+            (120, (0.62, 0.05, 0), (0, 0, 10), (1, 1, 1)),
+            (158, (0.62, 0.05, -0.05), (0, -8, 12), (1.08, 1.08, 0.78)),
+            (170, (0.60, 0.05, 0.1), (0, 24, 12), (0.92, 0.92, 1.18)),
+            (190, (0.1, 0.12, 1.85), (0, 38, 20), (1, 1, 1)),
+            (212, (-0.85, 0.2, 2.75), (0, 6, 28), (1, 1, 1)),
+            (234, (-1.75, 0.28, 1.7), (0, -34, 34), (1, 1, 1)),
+            (252, (-2.25, 0.34, 0.02), (0, -6, 38), (1.14, 1.14, 0.72)),
+            (266, (-2.35, 0.36, 0.42), (0, 14, 42), (0.96, 0.96, 1.08)),
+            (282, (-2.48, 0.38, 0.0), (0, 0, 46), (1.06, 1.06, 0.86)),
+            (300, (-2.48, 0.38, 0.0), (0, 0, 46), (1, 1, 1)),
+            (800, (-2.48, 0.38, 0.0), (0, 0, 46), (1, 1, 1))]:
+        key_loc(flea, f, loc)
+        key_rot(flea, f, tuple(math.radians(a) for a in rot))
+        key_scale(flea, f, scl)
 
-C_sweat = []
+    for f, loc, rot in [(1, (-0.52, -0.18, 5.2), (0, 0, 0)),
+                        (688, (-0.52, -0.18, 5.2), (0, 0, 0)),
+                        (712, (-0.52, -0.18, 2.6), (40, 0, 20)),
+                        (730, (-0.52, -0.18, 0.3), (80, 0, 40)),
+                        (736, (-0.52, -0.18, 0.1), (90, 0, 45)),
+                        (800, (-0.52, -0.18, 0.1), (90, 0, 45))]:
+        key_loc(melon, f, loc)
+        key_rot(melon, f, tuple(math.radians(a) for a in rot))
+    key_scale(melon, 1, (1, 1, 1))
+    for f, s in ((734, (1, 1, 1)), (740, (1.3, 1.3, 0.25)),
+                 (800, (1.3, 1.3, 0.25))):
+        key_scale(melon, f, s)
+    for f, s in ((1, (0.01, 0.01, 0.01)), (734, (0.01, 0.01, 0.01)),
+                 (742, (1.25, 1.25, 1)), (758, (1, 1, 1)),
+                 (800, (1, 1, 1))):
+        key_scale(P['melon_splat'], f, s)
 
-def animate_npc(N, S):
-    # S2: shrugs at backwards sunrise
-    P_(N, S[1][0], (0.42, 0.35, 0), (0, 0, -14),
-       **{'head': (-12, -18, 0)})
-    expr_lag(N, 'curious', S[1][0] + 30)
-    P_(N, S[1][0] + 84, (0.42, 0.35, 0.03), (0, 0, -10),
-       **{'upperarm01.L': (42, 0, 54), 'lowerarm01.L': (-66, 0, 0),
-          'upperarm01.R': (42, 0, -54), 'lowerarm01.R': (-66, 0, 0),
-          'head': (-8, -12, 12), 'spine03': (-3, 0, 4)})
-    expr_lag(N, 'smile', S[1][0] + 88)
-    P_(N, S[1][1], (0.42, 0.35, 0), (0, 0, -12),
-       **{'head': (-10, -14, 6)})
-    idle(N, S[1][0], S[1][1], (0.42, 0.35, 0), phase=2.4)
-    # S3: walks past calendar, glances, keeps walking (time passes)
-    walk(N, S[2][0] + 10, S[2][0] + 120, (4.4, 2.9, 0), (-4.0, 2.9, 0),
-         yaw=96)
-    expr_lag(N, 'calm', S[2][0] + 40)
-    P_(N, S[2][1], (-4.2, 2.9, 0), (0, 0, 90), **{'head': (0, 20, 0)})
-    # S4: tiny beside planet, waves up at hero
-    P_(N, S[3][0], (0.9, 0.6, 0), (0, 0, -20),
-       **{'upperarm01.L': (130, 0, 40), 'lowerarm01.L': (-20, 0, 24),
-          'head': (-18, -16, 0)})
-    for i, f in enumerate((S[3][0] + 60, S[3][0] + 120)):
-        P_(N, f, (0.9, 0.6, 0.02), (0, 0, -20),
-           **{'upperarm01.L': (130, 0, 40),
-              'lowerarm01.L': (-20, 0, -26 if i == 0 else 26),
-              'head': (-18, -16, 0)})
-    expr_lag(N, 'smile', S[3][0] + 40)
-    P_(N, S[3][1], (0.9, 0.6, 0), (0, 0, -16),
-       **{'head': (-14, -12, 0)})
-    idle(N, S[3][0], S[3][1], (0.9, 0.6, 0), phase=1.0)
-    # S5: claps beside cake
-    for i, f in enumerate(range(S[4][0], S[4][0] + 62, 11)):
-        P_(N, f, (-1.30, 0.3, 0.02 * (i % 2)), (0, 0, -24),
-           **{'upperarm01.R': (66, 0, 18 if i % 2 else 34),
-              'lowerarm01.R': (-52, 0, 0),
-              'upperarm01.L': (66, 0, -18 if i % 2 else -34),
-              'lowerarm01.L': (-52, 0, 0),
-              'head': (-8, 18, 5 if i % 2 else -5),
-              'spine03': (-3, 0, 0)})
-    expr_lag(N, 'smile', S[4][0] + 8)
-    P_(N, S[4][1], (-1.30, 0.3, 0), (0, 0, -20),
-       **{'head': (-10, 16, 0)})
-    idle(N, S[4][0] + 62, S[4][1], (-1.30, 0.3, 0), phase=3.0, amp=1.2)
-    # S6: fans herself too, wilts
-    f = S[5][0] + 36
-    i = 0
-    while f < S[5][1] - 14:
-        P_(N, f, (1.35, 0.25, 0), (0, 0, -18),
-           **{'upperarm01.L': (86, 0, -34),
-              'lowerarm01.L': (-94 if i % 2 == 0 else -40, 0, 0),
-              'head': (10, -12, -7), 'spine03': (9, 0, -3)})
-        f += 9
-        i += 1
-    expr_lag(N, 'strained', S[5][0] + 70)
-    P_(N, S[5][1], (1.35, 0.25, 0), (0, 0, -16),
-       **{'spine03': (13, 0, 0), 'head': (16, -6, -5)})
-    # S7: ducks under overhang other side
-    P_(N, S[6][0], (0.85, 0.3, -0.04), (0, 0, 14),
-       **{'upperarm01.L': (100, 0, -42), 'lowerarm01.L': (-112, 0, 0),
-          'upperarm01.R': (100, 0, 42), 'lowerarm01.R': (-112, 0, 0),
-          'head': (-20, 12, 0), 'spine03': (8, 0, 0),
-          'upperleg01.R': (24, 0, -8), 'lowerleg01.R': (-36, 0, 0),
-          'upperleg01.L': (24, 0, 8), 'lowerleg01.L': (-36, 0, 0)})
-    expr_lag(N, 'worried', S[6][0] + 8)
-    P_(N, S[6][1], (0.85, 0.3, -0.02), (0, 0, 12),
-       **{'head': (-16, 10, -6), 'spine03': (6, 0, 0)})
-    # S8: watches squash, hands on cheeks, then laughs
-    P_(N, S[7][0], (1.25, 0.2, 0), (0, 0, -20),
-       **{'head': (-6, -18, 0)})
-    expr_lag(N, 'curious', S[7][0] + 16)
-    P_(N, S[7][0] + 52, (1.25, 0.2, 0.02), (0, 0, -18),
-       **{'upperarm01.L': (92, 0, -30), 'lowerarm01.L': (-124, 0, 0),
-          'upperarm01.R': (92, 0, 30), 'lowerarm01.R': (-124, 0, 0),
-          'head': (-4, -14, 0), 'spine03': (4, 0, 0)})
-    expr_lag(N, 'shocked', S[7][0] + 50)
-    P_(N, S[7][1], (1.25, 0.2, 0), (0, 0, -16),
-       **{'spine03': (10, 0, 0), 'head': (14, -10, 8),
-          'upperarm01.L': (30, 0, -48), 'lowerarm01.L': (-70, 0, 0)})
-    expr_lag(N, 'smile', S[7][0] + 90)
-    # S9: claps, waves at camera
-    for i, f in enumerate(range(S[8][0] + 8, S[8][0] + 52, 11)):
-        P_(N, f, (-1.20, 0.25, 0.02 * (i % 2)), (0, 0, -22),
-           **{'upperarm01.R': (64, 0, 20 if i % 2 else 34),
-              'lowerarm01.R': (-50, 0, 0),
-              'upperarm01.L': (64, 0, -20 if i % 2 else -34),
-              'lowerarm01.L': (-50, 0, 0),
-              'head': (-8, 16, 4 if i % 2 else -4)})
-    expr_lag(N, 'smile', S[8][0] + 12)
-    P_(N, END, (-1.20, 0.25, 0), (0, 0, -14),
-       **{'upperarm01.L': (124, 0, -38), 'lowerarm01.L': (-20, 0, -20),
-          'head': (-8, 10, -5)})
-    idle(N, S[8][0] + 52, END, (-1.20, 0.25, 0), phase=0.6, amp=1.1)
+    for i, d in enumerate(P['dust']):
+        ang = i / len(P['dust']) * 2 * math.pi
+        for f, r, z, s in ((720, 0.25, 0.08, 0.01), (730, 0.7, 0.14, 1.0),
+                           (748, 1.0, 0.26, 1.35), (772, 1.15, 0.38, 0.01)):
+            key_loc(d, f, (0.28 + r * math.cos(ang),
+                           r * math.sin(ang) * 0.7, z))
+            key_scale(d, f, (s, s, s * 0.85))
 
-def animate_camera(cam, tgt, S):
-    # (start loc, start tgt, end loc, end tgt, lens) — wide = planet
-    # dwarfs hero; closer only for acting beats, props still oversized
-    shots_cam = [
-        ((1.7, -11.5, 3.1), (0, 1.2, 1.5), (0.6, -8.8, 2.6), (-0.3, 0.7, 1.3), 40),
-        ((-0.4, -8.6, 2.5), (-1.6, 3.0, 2.2), (0.3, -7.2, 2.3), (-1.2, 2.0, 1.9), 42),
-        ((0.3, -8.8, 2.6), (0.7, 0.8, 1.5), (-0.3, -7.6, 2.3), (0.65, 0.6, 1.45), 44),
-        ((1.8, -12.5, 3.4), (0, 3.0, 2.4), (0.6, -9.0, 2.8), (0, 2.0, 2.1), 40),
-        ((0.1, -8.4, 2.5), (0.7, 0.6, 1.25), (-0.4, -7.0, 2.2), (0.65, 0.4, 1.2), 44),
-        ((-0.1, -8.8, 2.6), (0.75, 0.6, 1.6), (0.3, -7.6, 2.4), (0.75, 0.5, 1.55), 46),
-        ((0.3, -6.8, 2.2), (0, 0.7, 1.5), (-0.2, -5.6, 2.0), (0, 0.5, 1.4), 44),
-        ((0.1, -8.6, 2.5), (0.8, 0.7, 1.4), (-0.3, -7.2, 2.25), (0.75, 0.5, 1.3), 44),
-        ((-0.1, -6.2, 2.1), (0.6, 0.3, 1.15), (0.2, -9.2, 2.9), (0.65, 0.9, 1.45), 42),
-    ]
-    for i, (a, b) in enumerate(S):
-        sl, st, el, et, lens = shots_cam[i]
-        cam_key(cam, tgt, a, sl, st, lens)
-        cam_key(cam, tgt, b, el, et, lens)
+    for i, cl in enumerate(P['clouds']):
+        x0, y0, z0 = cl.location
+        key_loc(cl, 1, (x0, y0, z0))
+        key_loc(cl, 800, (x0 + (0.7 if i % 2 else -0.6), y0, z0))
+
+    cam_key(cam, tgt, 1, (0.55, -3.8, 1.3), (0.1, 0, 0.8), 50)
+    cam_key(cam, tgt, 90, (0.4, -3.4, 1.18), (0.12, 0, 0.76))
+    cam_key(cam, tgt, 165, (0.3, -3.2, 1.02), (0.18, 0, 0.68))
+    cam_key(cam, tgt, 212, (0.1, -3.3, 1.7), (-0.35, 0.1, 1.55))
+    cam_key(cam, tgt, 266, (-0.15, -3.35, 1.3), (-0.2, 0, 0.85))
+    cam_key(cam, tgt, 348, (0.25, -3.05, 1.0), (-0.05, 0, 0.62))
+    cam_key(cam, tgt, 360, (0.2, -3.45, 2.2), (0.05, 0, 2.05))
+    cam_key(cam, tgt, 386, (0.1, -3.6, 3.3), (0.35, 0, 3.25))
+    cam_key(cam, tgt, 440, (0.25, -3.7, 6.3), (0.55, 0, 6.35))
+    cam_key(cam, tgt, 510, (0.45, -3.75, 7.9), (0.62, 0, 7.85))
+    cam_key(cam, tgt, 578, (0.85, -3.5, 7.25), (0.5, 0, 7.2))
+    cam_key(cam, tgt, 650, (0.7, -3.45, 5.2), (0.42, 0, 5.15))
+    cam_key(cam, tgt, 708, (0.62, -3.4, 1.75), (0.34, 0, 1.7))
+    cam_key(cam, tgt, 738, (0.55, -3.35, 1.15), (0.1, 0, 0.62))
+    cam_key(cam, tgt, 800, (0.42, -3.15, 1.25), (0.12, 0, 0.8))
+
+# ------------------------------------------------------------------- main
 
 def main():
-    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     ap = argparse.ArgumentParser()
     ap.add_argument("--start", type=int, default=1)
     ap.add_argument("--end", type=int, default=TOTAL_FRAMES)
     ap.add_argument("--samples", type=int, default=64)
-    ap.add_argument("--out", default="frames")
     ap.add_argument("--res", type=int, default=720)
+    ap.add_argument("--out", default="frames")
     ap.add_argument("--proof", default="")
-    args = ap.parse_args(argv)
+    args = ap.parse_args(sys.argv[sys.argv.index("--") + 1:]
+                             if "--" in sys.argv else [])
 
-    cam, tgt, C, N, P = build()
-    global C_sweat
-    C_sweat = P['sweat']
-    animate(cam, tgt, C, N, P)
-    render_settings(args.res, int(args.res * 16 / 9), samples=args.samples,
-                    fps=FPS, frame_end=TOTAL_FRAMES)
+    cam, tgt, C, P = build()
+    animate(cam, tgt, C, P)
+    res_y = int(args.res * 16 / 9)
+    render_settings(args.res, res_y, samples=args.samples, fps=FPS,
+                    frame_end=TOTAL_FRAMES)
     sc = bpy.context.scene
-    sc.cycles.seed = 0
-    sc.cycles.use_animated_seed = False
-    os.makedirs(args.out, exist_ok=True)
     if args.proof:
-        for f in [int(x) for x in args.proof.split(",") if x]:
+        frames = [int(x) for x in os.environ.get(
+            "PROOF_FRAMES", "30,130,200,330,400,510,640,730,790").split(",")]
+        for f in frames:
             sc.frame_set(f)
-            sc.render.filepath = os.path.join(args.out, f"proof_{f:04d}.png")
+            bpy.context.view_layer.update()
+            sc.render.filepath = f"{args.proof}_{f:04d}.png"
             bpy.ops.render.render(write_still=True)
-            print(f"proof frame {f} done", flush=True)
+        print("PROOF DONE")
         return
+    os.makedirs(args.out, exist_ok=True)
     sc.frame_start = args.start
     sc.frame_end = args.end
     sc.render.filepath = os.path.join(args.out, "frame_")
-    sc.render.use_file_extension = True
     bpy.ops.render.render(animation=True)
-    print(f"rendered {args.start}-{args.end}", flush=True)
 
 if __name__ == "__main__":
     main()
