@@ -931,7 +931,7 @@ def main():
     ap.add_argument("--end", type=int, default=TOTAL_FRAMES)
     ap.add_argument("--samples", type=int, default=64)
     ap.add_argument("--out", default="frames")
-    ap.add_argument("--res", type=int, default=1080)
+    ap.add_argument("--res", type=int, default=720)
     ap.add_argument("--proof", default="")
     args = ap.parse_args(argv)
 
