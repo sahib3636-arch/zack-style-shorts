@@ -7,7 +7,7 @@ import sys
 ap = argparse.ArgumentParser()
 ap.add_argument("--blender", default="blender")
 ap.add_argument("--start", type=int, default=1)
-ap.add_argument("--end", type=int, default=928)
+ap.add_argument("--end", type=int, default=1080)
 ap.add_argument("--samples", type=int, default=64)
 ap.add_argument("--out", default="frames")
 args = ap.parse_args()

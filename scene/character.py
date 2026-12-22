@@ -67,7 +67,7 @@ def build_character2(hair="short01", suit="male_casualsuit05",
     eyes = add_asset("eyes/high-poly/high-poly.mhclo", "Eyes")
     brows = add_asset("eyebrows/eyebrow001/eyebrow001.mhclo", "Eyebrows")
     teeth = add_asset("teeth/teeth_base/teeth_base.mhclo", "Teeth")
-    hair_obj = add_asset(f"hair/{hair}/{hair}.mhclo", "Hair")
+    hair_obj = add_asset(f"hair/{hair}/{hair}.mhclo", "Hair") if hair else None
     suit_obj = add_asset(f"clothes/{suit}/{suit}.mhclo", "Clothes")
     shoes_obj = add_asset(f"clothes/{shoes}/{shoes}.mhclo", "Clothes")
 
@@ -211,11 +211,9 @@ def root_key(C, frame, loc, rot=(0, 0, 0)):
     rig.keyframe_insert("rotation_euler", frame=frame)
 
 # ---------------------------------------------------------------- hero/NPC
-"""
-Hero signature: round tortoiseshell glasses, deep-teal jacket over coral
-shirt, dark jeans, white-red sneakers, warm skin, swept dark-brown hair.
-NPC: plain shirt colours, no glasses, simpler hair. Female NPC: long
-"""
+# Hero: bald head, one small cowlick, deep-teal jacket over striped
+# shirt, jeans, white shoes, one missing tooth, no accessories.
+# NPC: plainer clone, shirt variants; female = long hair + pink.
 
 def recolor_image(src_path, dst_path, jacket, shirt, jeans_boost=1.15,
                   blue_shirt=False):
@@ -281,41 +279,6 @@ def attach_to_bone(obj, rig, bone_name):
     obj.parent = rig
     return obj
 
-def build_glasses(C):
-    """Round tortoiseshell glasses — hero signature accessory."""
-    from props import torus, rounded_box, cylinder
-    eyes = C['eyes']
-    # eye asset bounds -> glasses placement
-    bb = [eyes.matrix_world @ __import__('mathutils').Vector(c)
-          for c in eyes.bound_box]
-    cx = sum(v.x for v in bb) / 8
-    cy = min(v.y for v in bb) - 0.012
-    cz = sum(v.z for v in bb) / 8 + 0.004
-    frame_m = clay_mat("glasses_frame", (0.23, 0.12, 0.07), roughness=0.32,
-                       subsurface=0.1)
-    parts = []
-    for sx in (-1, 1):
-        rim = torus(f"glasses_rim{sx}", (cx + 0.037 * sx, cy, cz),
-                    0.031, 0.0045, frame_m, rot=(0, 0, 0))
-        parts.append(rim)
-        temple = cylinder(f"glasses_temple{sx}",
-                          (cx + 0.068 * sx, cy + 0.055, cz + 0.012),
-                          0.0035, 0.115, frame_m,
-                          rot=(math.radians(90), 0, 0))
-        parts.append(temple)
-    bridge = rounded_box("glasses_bridge", (cx, cy, cz + 0.014),
-                         (0.028, 0.006, 0.007), frame_m, bevel=0.003)
-    parts.append(bridge)
-    # join into one object, attach to head bone
-    bpy.ops.object.select_all(action='DESELECT')
-    for p in parts:
-        p.select_set(True)
-    bpy.context.view_layer.objects.active = parts[0]
-    bpy.ops.object.join()
-    glasses = bpy.context.object
-    glasses.name = "hero_glasses"
-    attach_to_bone(glasses, C['rig'], 'head')
-    return glasses
 
 RELAXED = {
     'upperarm01.L': (0, 0, -38), 'upperarm01.R': (0, 0, 38),
@@ -325,7 +288,7 @@ RELAXED = {
 }
 
 def build_hero():
-    C = build_character2(hair="short02", suit="male_casualsuit05",
+    C = build_character2(hair=None, suit="male_casualsuit05",
                          shoes="shoes03", skin_tone=(0.97, 0.68, 0.50))
     tex_dir = os.path.join(ASSETS, "clothes", "male_casualsuit05")
     dst = os.path.join(tex_dir, "hero_recolor.png")
@@ -338,7 +301,7 @@ def build_hero():
     C['shoes'].data.materials.append(
         clay_mat("hero_shoes", (0.94, 0.93, 0.90), roughness=0.45,
                  subsurface=0.15))
-    C['tuft'] = build_tuft(C)
+    C['tuft'] = build_cowlick(C)
     missing_tooth(C)
     # slightly larger head for thumbnail read
     pb = C['rig'].pose.bones['head']
@@ -421,39 +384,32 @@ def build_npc(shirt_color=None, female=False):
     return dict(body=human, rig=rig, eyes=eyes, brows=brows, teeth=teeth,
                 hair=hair_obj, suit=suit_obj, shoes=shoes_obj)
 
-def build_tuft(C):
-    """Hero signature: one stubborn cowlick, acts as emotion antenna.
-    Shape keys: droop (sad/confused) and spike (shocked).
-
-    A lock of hair, not a spike: an elliptical-section sweep (wide
-    side-to-side, flattened front-to-back) along a spine that rises
-    out of the crown, curves gracefully forward and curls down a
-    little at a tapered, rounded tip. The root is buried deep with a
-    flared skirt so it melts into the hair cap instead of sitting on
-    it. droop/spike bend progressively along the lock (root stays
-    planted) rather than rotating it rigidly."""
+def build_cowlick(C):
+    """Hero signature: ONE SMALL cowlick on a bald head — cute-funny,
+    reads at thumbnail size, acts as emotion antenna.
+    Shape keys: droop (sad/confused/heat) and spike (shocked).
+    A short tapered lock sweeping up from the crown and curling
+    forward; root buried in the scalp with a flared skirt."""
     import mathutils
     Vector = mathutils.Vector
-    # crown position from hair asset bounds
-    hair = C['hair']
-    bb = [hair.matrix_world @ Vector(c) for c in hair.bound_box]
-    top_z = max(v.z for v in bb)
-    crown = Vector((0.012, 0.008, top_z))
+    # crown of the bald head from body geometry
+    vs = [C['body'].matrix_world @ v.co for v in C['body'].data.vertices]
+    top_z = max(v.z for v in vs)
+    crown = Vector((0.010, -0.058, top_z - 0.004))
 
-    # spine control points rel. crown: buried root at back of crown,
-    # sweeping up, forward (-Y is the face) and curling down at tip,
-    # drifting slightly to his left (+X) for asymmetry
+    # spine rel. crown: buried root, rises ~7cm, curls forward (-Y)
+    # short question-mark curl: rises only ~4cm, arcs forward and
+    # sideways (+X), tip pointing down toward the forehead
     ctrl = [Vector(p) for p in (
-        (-0.004,  0.032, -0.062),
-        (-0.002,  0.021, -0.040),
-        ( 0.000,  0.011, -0.019),
-        ( 0.003, -0.002, -0.002),
-        ( 0.008, -0.020,  0.013),
-        ( 0.014, -0.042,  0.025),
-        ( 0.021, -0.064,  0.031),
-        ( 0.028, -0.084,  0.030),
-        ( 0.034, -0.100,  0.024),
-        ( 0.038, -0.111,  0.015),
+        (0.000,  0.014, -0.028),
+        (0.000,  0.006, -0.012),
+        (0.002, -0.002,  0.004),
+        (0.006, -0.014,  0.018),
+        (0.012, -0.028,  0.028),
+        (0.020, -0.043,  0.032),
+        (0.028, -0.057,  0.030),
+        (0.034, -0.068,  0.023),
+        (0.037, -0.076,  0.014),
     )]
 
     def catmull_rom(p0, p1, p2, p3, t):
@@ -463,7 +419,6 @@ def build_tuft(C):
                       + (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
 
     def profile(stops, t):
-        """Smooth (cosine) interpolation through (t, value) stops."""
         if t <= stops[0][0]:
             return stops[0][1]
         for (t0, v0), (t1, v1) in zip(stops, stops[1:]):
@@ -472,16 +427,12 @@ def build_tuft(C):
                 return v0 + (v1 - v0) * (0.5 - 0.5 * math.cos(math.pi * u))
         return stops[-1][1]
 
-    # half-width (X) along the lock: flared root, chunky body, soft tip
-    width_stops = [(0.00, 0.054), (0.14, 0.051), (0.28, 0.045),
-                   (0.44, 0.039), (0.62, 0.032), (0.78, 0.025),
-                   (0.89, 0.018), (0.96, 0.012), (1.00, 0.004)]
-    # thickness as a fraction of width: rounder at root/tip (blends in,
-    # rounded end), flatter through the body like a swept lock
-    flat_stops = [(0.00, 0.78), (0.30, 0.62), (0.60, 0.57),
-                  (0.85, 0.64), (1.00, 0.80)]
+    width_stops = [(0.00, 0.024), (0.18, 0.021), (0.40, 0.017),
+                   (0.62, 0.013), (0.80, 0.0095), (0.92, 0.006),
+                   (1.00, 0.0025)]
+    flat_stops = [(0.00, 0.80), (0.40, 0.66), (0.75, 0.70), (1.00, 0.85)]
 
-    rings_n, sides = 30, 20
+    rings_n, sides = 26, 18
     spine = []
     for j in range(rings_n):
         u = j / (rings_n - 1) * (len(ctrl) - 1)
@@ -490,9 +441,8 @@ def build_tuft(C):
         p3 = ctrl[min(k + 2, len(ctrl) - 1)]
         spine.append(crown + catmull_rom(p0, ctrl[k], ctrl[k + 1], p3,
                                          u - k))
-
     verts, faces, rings = [], [], []
-    vert_t, vert_centre = [], []   # per-vertex lock parameter + spine pt
+    vert_t, vert_centre = [], []
     for j, centre in enumerate(spine):
         t = j / (rings_n - 1)
         if j == 0:
@@ -501,11 +451,9 @@ def build_tuft(C):
             tang = (spine[-1] - spine[-2]).normalized()
         else:
             tang = (spine[j + 1] - spine[j - 1]).normalized()
-        # side ~ world X (the lock's wide axis), normal in the YZ plane
         side = (Vector((1, 0, 0)) - tang * tang.x).normalized()
         norm = tang.cross(side).normalized()
-        # gentle twist toward the tip so the lock turns like real hair
-        twist = math.radians(20) * t * t
+        twist = math.radians(24) * t * t
         axis_w = side * math.cos(twist) + norm * math.sin(twist)
         axis_t = norm * math.cos(twist) - side * math.sin(twist)
         rx = profile(width_stops, t)
@@ -514,8 +462,7 @@ def build_tuft(C):
         for i in range(sides):
             a = 2 * math.pi * i / sides
             ca, sa = math.cos(a), math.sin(a)
-            # faint centre groove along the top of the lock
-            groove = 1.0 - 0.07 * math.exp(-(ca / 0.38) ** 2) \
+            groove = 1.0 - 0.08 * math.exp(-(ca / 0.38) ** 2) \
                 * max(0.0, sa) * math.sin(math.pi * min(t * 1.15, 1.0))
             off = (axis_w * (ca * rx) + axis_t * (sa * ry)) * groove
             ring.append(len(verts))
@@ -527,16 +474,13 @@ def build_tuft(C):
         for i in range(sides):
             faces.append((rings[j][i], rings[j][(i + 1) % sides],
                           rings[j + 1][(i + 1) % sides], rings[j + 1][i]))
-    # rounded tip cap: fan to a point a touch past the last ring
     tip_tang = (spine[-1] - spine[-2]).normalized()
-    tip_pt = spine[-1] + tip_tang * 0.007
     ci = len(verts)
-    verts.append(tuple(tip_pt))
+    verts.append(tuple(spine[-1] + tip_tang * 0.005))
     vert_t.append(1.0)
     vert_centre.append(spine[-1])
     for i in range(sides):
         faces.append((ci, rings[-1][i], rings[-1][(i + 1) % sides]))
-    # root cap (buried inside the hair, just keeps the mesh closed)
     ci = len(verts)
     verts.append(tuple(spine[0]))
     vert_t.append(0.0)
@@ -544,58 +488,51 @@ def build_tuft(C):
     for i in range(sides):
         faces.append((ci, rings[0][(i + 1) % sides], rings[0][i]))
 
-    me = bpy.data.meshes.new("hero_tuft")
+    me = bpy.data.meshes.new("cowlick")
     me.from_pydata(verts, [], faces)
     me.update()
-    tuft = bpy.data.objects.new("hero_tuft", me)
+    tuft = bpy.data.objects.new("cowlick", me)
     bpy.context.collection.objects.link(tuft)
-    hair_m = bpy.data.materials.get("clay_hair")
-    if hair_m:
-        me.materials.append(hair_m)
+    hair_m = bpy.data.materials.get("clay_hair") or clay_mat(
+        "clay_hair", (0.15, 0.10, 0.07), roughness=0.62, subsurface=0.2)
+    me.materials.append(hair_m)
     for p in me.polygons:
         p.use_smooth = True
     mod = tuft.modifiers.new("subdiv", 'SUBSURF')
     mod.levels = 1
     mod.render_levels = 2
 
-    # ---- shape keys: progressive bend, root planted in the crown
-    pivot = crown + Vector((0.0, 0.006, -0.012))
+    pivot = crown + Vector((0.0, 0.004, -0.008))
     tuft.shape_key_add(name="Basis")
 
     def smoothstep(x):
         x = max(0.0, min(1.0, x))
         return x * x * (3 - 2 * x)
 
-    # droop: flops forward and down so the tip hangs visibly in front
-    # of the forehead (offset to his left, clear of the hair cap),
-    # instead of collapsing into a bun on the crown. The spine keeps
-    # its forward reach while dropping, rather than rotating rigidly
-    # around the root, which would swing the tip back into the head.
+    # droop: flops forward/down, tip hangs toward forehead, wilting
     sk = tuft.shape_key_add(name="droop")
     for i, v in enumerate(tuft.data.vertices):
-        w = smoothstep((vert_t[i] - 0.08) / 0.92)
+        w = smoothstep((vert_t[i] - 0.06) / 0.94)
         rel = vert_centre[i] - pivot
         centre = pivot + Vector((
-            rel.x + 0.024 * w * w,
-            rel.y - 0.028 * w * w,
-            rel.z * (1 - 0.55 * w) - 0.112 * w ** 2.2))
-        rot = mathutils.Matrix.Rotation(math.radians(58) * w, 4, 'X')
+            rel.x + 0.010 * w * w,
+            rel.y - 0.020 * w * w,
+            rel.z * (1 - 0.62 * w) - 0.052 * w ** 2.2))
+        rot = mathutils.Matrix.Rotation(math.radians(64) * w, 4, 'X')
         sk.data[i].co = centre + rot @ (v.co - vert_centre[i])
 
-    # spike: stands tall and straighter, keeping a soft forward hook
-    # and most of its width so it never reads as a fin
+    # spike: stands straight up, taller, soft hook kept
     sk = tuft.shape_key_add(name="spike")
     for i, v in enumerate(tuft.data.vertices):
-        w = smoothstep((vert_t[i] - 0.08) / 0.92)
+        w = smoothstep((vert_t[i] - 0.06) / 0.94)
         rel = vert_centre[i] - pivot
-        centre = pivot + Vector((rel.x * (1 - 0.35 * w),
-                                 rel.y * (1 - 0.68 * w),
-                                 rel.z * (1 + 1.20 * w) + 0.016 * w))
+        centre = pivot + Vector((rel.x * (1 - 0.3 * w),
+                                 rel.y * (1 - 0.72 * w),
+                                 rel.z * (1 + 1.05 * w) + 0.010 * w))
         off = v.co - vert_centre[i]
-        off = Vector((off.x * (1 - 0.14 * w), off.y * (1 - 0.10 * w),
+        off = Vector((off.x * (1 - 0.12 * w), off.y * (1 - 0.08 * w),
                       off.z))
-        # rotate the section upright as the lock straightens
-        rot = mathutils.Matrix.Rotation(math.radians(-26) * w, 4, 'X')
+        rot = mathutils.Matrix.Rotation(math.radians(-30) * w, 4, 'X')
         sk.data[i].co = centre + rot @ off
 
     attach_to_bone(tuft, C['rig'], 'head')

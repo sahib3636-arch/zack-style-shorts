@@ -11,7 +11,7 @@ on:
         default: "64"
       total_frames:
         description: "total frames"
-        default: "928"
+        default: "1080"
   push:
     paths:
       - "scene/**"
@@ -30,7 +30,7 @@ jobs:
           python3 - <<'EOF'
           import json, os
           chunks = int("${{ inputs.chunks || 20 }}")
-          total = int("${{ inputs.total_frames || 928 }}")
+          total = int("${{ inputs.total_frames || 1080 }}")
           per = -(-total // chunks)
           matrix = [{"chunk": i, "start": i * per + 1,
                      "end": min((i + 1) * per, total)}

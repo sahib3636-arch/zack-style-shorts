@@ -17,12 +17,16 @@ def clear_scene():
             if item.users == 0:
                 block.remove(item)
 
-def backdrop(radius=14.0, height=9.0):
+def backdrop(radius=14.0, height=9.0, low=None, high=None, far=8.7):
     """Curved cyclorama: floor sweeping up into wall, seamless blue.
     Gradient via shader: lighter at horizon, deeper up top."""
     # profile points (y, z): floor from front to back, curve up
     prof = [(-8.0, 0.0), (3.0, 0.0), (5.0, 0.01), (6.4, 0.10), (7.4, 0.45),
             (8.1, 1.2), (8.5, 2.4), (8.65, 4.0), (8.7, height)]
+    if far != 8.7:  # push the wall far back for planetary-scale shots
+        prof = [(-30.0, -0.5), (10.0, -0.5), (far * 0.55, 0.0),
+                (far * 0.78, 0.6), (far * 0.90, 2.2), (far * 0.97, 5.0),
+                (far, height * 0.55), (far, height)]
     verts, faces = [], []
     xs = [-radius, radius]
     for (y, z) in prof:
@@ -46,12 +50,12 @@ def backdrop(radius=14.0, height=9.0):
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
     ramp = nt.nodes.new("ShaderNodeValToRGB")
     ramp.color_ramp.elements[0].position = 0.0
-    ramp.color_ramp.elements[0].color = (*BLUE, 1)
+    ramp.color_ramp.elements[0].color = (*(low or BLUE), 1)
     ramp.color_ramp.elements[1].position = 0.85
-    ramp.color_ramp.elements[1].color = (*BLUE_DEEP, 1)
+    ramp.color_ramp.elements[1].color = (*(high or BLUE_DEEP), 1)
     mul = nt.nodes.new("ShaderNodeMath")
     mul.operation = 'MULTIPLY'
-    mul.inputs[1].default_value = 0.16
+    mul.inputs[1].default_value = 0.16 if far == 8.7 else 0.045
     nt.links.new(tex.outputs["Object"], sep.inputs["Vector"])
     nt.links.new(sep.outputs["Z"], mul.inputs[0])
     nt.links.new(mul.outputs["Value"], ramp.inputs["Fac"])
@@ -140,3 +144,24 @@ def render_settings(res_x=1080, res_y=1920, samples=96, fps=30,
     sc.view_settings.look = 'AgX - Punchy'
     sc.view_settings.exposure = 0.0
     return sc
+
+
+SULPHUR_LOW = tuple(c ** 2.2 for c in (1.0, 0.82, 0.48))   # sulphur haze
+SULPHUR_HIGH = tuple(c ** 2.2 for c in (0.88, 0.52, 0.24))  # deep orange sky
+
+def sulphur_sky():
+    """Enormous sulphuric sky: wall 46m back, 30m tall, so the planet
+    dwarfs the character in every wide shot."""
+    return backdrop(radius=60.0, height=30.0, low=SULPHUR_LOW,
+                    high=SULPHUR_HIGH, far=46.0)
+
+def sulphur_lights():
+    w = bpy.data.worlds["World"]
+    w.use_nodes = True
+    bg = w.node_tree.nodes["Background"]
+    bg.inputs["Color"].default_value = (1.0, 0.62, 0.30, 1.0)
+    bg.inputs["Strength"].default_value = 0.62
+    area_light("key", (-3.2, -4.0, 4.2), 780, 3.0, (1.0, 0.90, 0.74))
+    area_light("fill", (3.4, -3.2, 1.8), 260, 3.6, (1.0, 0.82, 0.62))
+    area_light("rim", (2.0, 3.2, 3.8), 560, 2.4, (1.0, 0.78, 0.48))
+    area_light("top", (0, -0.8, 5.4), 130, 3.4, (1, 0.95, 0.88))
