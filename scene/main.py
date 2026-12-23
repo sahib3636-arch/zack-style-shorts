@@ -1,8 +1,19 @@
 """
-What if you could jump like a flea?
-Style-bible build: hero fills frame (55-85% height), one continuous
-world, camera always gliding, grounded feet + contact shadows,
-continuous acting, no counters/labels, hero alone (no NPC).
+What if you could jump like a flea? — REAL-SCALE rebuild.
+
+Standing rules applied:
+1. Real scale always: flea is 2mm, hero 1.75m, building 60 storeys
+   (~180m). The camera moves to the subject — macro for the flea,
+   travelling up the tower for the hero. Nothing is enlarged/shrunk.
+2. Hero only when the scene needs him: flea scenes show only the
+   flea (beside a true-scale coin + grass blades); hero enters at
+   the "But if you..." turn.
+3. Zoom in/out as storytelling: punch-in on the flea, zoom-out
+   reveal of flea-vs-coin, push-in on hero's face, zoom-out apex
+   reveal over the roof, pull-back splat reveal.
+4. Scene changes per beat, cut on words: flea macro -> hero crouch
+   -> building leap -> flea bounce cutaway -> landing.
+
 800 frames @30fps = 26.7s. Beats from measured VO word timings
 (frame = round(word_start/1.16*30)+1).
 """
@@ -17,11 +28,13 @@ from world import clear_scene, backdrop, studio_lights, camera, render_settings
 from helpers import mat, ellipsoid, tube, empty
 from character import (build_hero, expression2, pose_bones, root_key,
                        head_squash, RELAXED, TUFT_STATES)
-from props import rounded_box, cylinder, key_loc, key_rot, key_scale
+from props import rounded_box, cylinder, cone, key_loc, key_rot, key_scale
 
 FPS = 30
 TOTAL_FRAMES = 800
 END = TOTAL_FRAMES
+FLEA_S = 0.0021          # flea geometry ~0.95m long -> 2.0mm real size
+BLDG_H = 180.0           # sixty storeys x 3m
 
 def cam_key(cam, tgt, frame, loc, target, lens=None):
     cam.location = loc
@@ -47,62 +60,91 @@ BROWN = lambda: mat("flea", (0.42, 0.24, 0.12), 0.55, 0.12)
 BROWN_D = lambda: mat("flea_d", (0.28, 0.15, 0.07), 0.6, 0.1)
 BLACK = lambda: mat("black", (0.05, 0.04, 0.04), 0.35, 0.1)
 GREEN = lambda: mat("grass", (0.35, 0.72, 0.32), 0.9, 0.02)
+GREEN_D = lambda: mat("grass_d", (0.20, 0.55, 0.20), 0.85, 0.02)
 WHITE = lambda: mat("cloud", (0.99, 0.99, 1.0), 0.95, 0.05)
 CREAM = lambda: mat("bldg", (0.96, 0.82, 0.62), 0.7, 0.05)
 ROOF = lambda: mat("roof", (0.85, 0.32, 0.22), 0.6, 0.08)
 MELON = lambda: mat("melon", (0.16, 0.55, 0.22), 0.45, 0.15)
 MELON_IN = lambda: mat("melon_in", (0.94, 0.25, 0.30), 0.5, 0.2)
 DUST = lambda: mat("dust", (0.78, 0.72, 0.58), 0.95, 0.0)
+COIN = lambda: mat("coin", (0.85, 0.68, 0.25), 0.32, 0.0)
 
 # ------------------------------------------------------------------ build
 
 def build_flea(loc):
+    """Flea geometry authored ~0.95m long, scaled to a real 2mm."""
     g = empty("flea", loc)
-    parts = []
-    parts.append(ellipsoid("flea_abd", (0.18, 0, 0.44), (0.28, 0.19, 0.23),
-                           BROWN(), parent=g))
-    parts.append(ellipsoid("flea_abd2", (0.30, 0, 0.42), (0.17, 0.14, 0.16),
-                           BROWN_D(), parent=g))
-    parts.append(ellipsoid("flea_thorax", (-0.08, 0, 0.44), (0.15, 0.13, 0.16),
-                           BROWN(), parent=g))
-    parts.append(ellipsoid("flea_head", (-0.26, 0, 0.42), (0.11, 0.10, 0.11),
-                           BROWN_D(), parent=g))
+    ellipsoid("flea_abd", (0.18, 0, 0.44), (0.28, 0.19, 0.23),
+              BROWN(), parent=g)
+    ellipsoid("flea_abd2", (0.30, 0, 0.42), (0.17, 0.14, 0.16),
+              BROWN_D(), parent=g)
+    ellipsoid("flea_thorax", (-0.08, 0, 0.44), (0.15, 0.13, 0.16),
+              BROWN(), parent=g)
+    ellipsoid("flea_head", (-0.26, 0, 0.42), (0.11, 0.10, 0.11),
+              BROWN_D(), parent=g)
     for s in (-1, 1):
-        parts.append(ellipsoid(f"flea_eye{s}", (-0.33, 0.055 * s, 0.48),
-                               (0.035, 0.035, 0.04), BLACK(), parent=g))
-        parts.append(tube(f"flea_ant{s}", [(-0.32, 0.04 * s, 0.52),
-                                           (-0.40, 0.08 * s, 0.60),
-                                           (-0.45, 0.10 * s, 0.63)],
-                          0.012, BROWN_D(), parent=g))
-    for s in (-1, 1):
-        parts.append(tube(f"flea_legf{s}", [(-0.16, 0.08 * s, 0.36),
-                                            (-0.26, 0.20 * s, 0.18),
-                                            (-0.30, 0.24 * s, 0.01)],
-                          0.022, BROWN_D(), parent=g))
-        parts.append(tube(f"flea_legm{s}", [(-0.02, 0.10 * s, 0.34),
-                                            (-0.02, 0.26 * s, 0.16),
-                                            (0.02, 0.30 * s, 0.01)],
-                          0.024, BROWN_D(), parent=g))
-        parts.append(tube(f"flea_legh{s}", [(0.14, 0.10 * s, 0.40),
-                                            (0.34, 0.24 * s, 0.30),
-                                            (0.20, 0.30 * s, 0.10),
-                                            (0.30, 0.32 * s, 0.01)],
-                          0.04, BROWN(), parent=g))
+        ellipsoid(f"flea_eye{s}", (-0.33, 0.055 * s, 0.48),
+                  (0.035, 0.035, 0.04), BLACK(), parent=g)
+        tube(f"flea_ant{s}", [(-0.32, 0.04 * s, 0.52),
+                              (-0.37, 0.06 * s, 0.57),
+                              (-0.40, 0.07 * s, 0.59)],
+             0.012, BROWN_D(), parent=g)
+        tube(f"flea_legf{s}", [(-0.16, 0.08 * s, 0.36),
+                               (-0.26, 0.20 * s, 0.18),
+                               (-0.30, 0.24 * s, 0.01)],
+             0.022, BROWN_D(), parent=g)
+        tube(f"flea_legm{s}", [(-0.02, 0.10 * s, 0.34),
+                               (-0.02, 0.26 * s, 0.16),
+                               (0.02, 0.30 * s, 0.01)],
+             0.024, BROWN_D(), parent=g)
+        tube(f"flea_legh{s}", [(0.14, 0.10 * s, 0.40),
+                               (0.34, 0.24 * s, 0.30),
+                               (0.20, 0.30 * s, 0.10),
+                               (0.30, 0.32 * s, 0.01)],
+             0.04, BROWN(), parent=g)
+    g.scale = (FLEA_S, FLEA_S, FLEA_S)
     return g
 
-def build_building(loc, height=9.0):
+def build_coin(loc):
+    """Real coin: 25mm across, 2mm thick — the flea's scale reference."""
+    g = empty("coin", loc)
+    cylinder("coin_body", (0, 0, 0.001), 0.0125, 0.002, COIN(),
+             parent=g, vertices=40)
+    cylinder("coin_face", (0, 0, 0.0021), 0.0105, 0.0004,
+             mat("coin_face", (0.92, 0.76, 0.34), 0.28, 0.0),
+             parent=g, vertices=40)
+    return g
+
+def build_grass_blades():
+    """Real grass blades: ~4mm wide, 25-45mm tall, around the flea set."""
+    blades = []
+    spots = [(-0.012, 0.016, 0.040, 14), (-0.020, -0.014, 0.030, -20),
+             (0.030, 0.020, 0.045, 10), (0.042, -0.016, 0.028, -14),
+             (-0.006, 0.028, 0.036, 22), (0.055, 0.018, 0.038, 16),
+             (0.150, 0.018, 0.042, -12), (0.185, -0.018, 0.032, 18),
+             (0.215, 0.016, 0.046, 8), (0.100, -0.020, 0.030, -18)]
+    for i, (x, y, h, lean) in enumerate(spots):
+        b = cone(f"blade{i}", (x, y, h / 2), 0.0022, 0.0002, h,
+                 GREEN_D() if i % 2 else GREEN(),
+                 rot=(math.radians(lean), 0, 0))
+        blades.append(b)
+    return blades
+
+def build_building(loc):
+    """Sixty storeys at true scale: 180m tall, 28m square, 3m floors."""
     g = empty("building", loc)
-    rounded_box("tower", (0, 0, height / 2), (1.7, 1.7, height), CREAM(),
-                bevel=0.06, parent=g)
-    rounded_box("roof", (0, 0, height + 0.14), (1.95, 1.95, 0.28), ROOF(),
-                bevel=0.05, parent=g)
+    rounded_box("tower", (0, 0, BLDG_H / 2), (28, 28, BLDG_H), CREAM(),
+                bevel=0.4, parent=g)
+    rounded_box("roof", (0, 0, BLDG_H + 0.8), (30, 30, 1.6), ROOF(),
+                bevel=0.3, parent=g)
     win = emissive("window", (0.55, 0.80, 0.98), 0.55)
-    for r in range(11):
-        for c in range(3):
-            rounded_box(f"win{r}_{c}", (-0.5 + c * 0.5, -0.86, 0.85 + r * 0.74),
-                        (0.3, 0.04, 0.42), win, bevel=0.015, parent=g)
-    rounded_box("door", (0, -0.86, 0.42), (0.44, 0.05, 0.84), BROWN_D(),
-                bevel=0.02, parent=g)
+    for r in range(60):
+        for c in range(6):
+            rounded_box(f"win{r}_{c}",
+                        (-10.5 + c * 4.2, -14.1, 2.2 + r * 3.0),
+                        (2.2, 0.25, 1.7), win, bevel=0.06, parent=g)
+    rounded_box("door", (0, -14.1, 1.6), (3.2, 0.3, 3.2), BROWN_D(),
+                bevel=0.1, parent=g)
     return g
 
 def build_cloud(loc, s=1.0):
@@ -114,24 +156,42 @@ def build_cloud(loc, s=1.0):
                   r * 0.72 * s), WHITE(), parent=g)
     return g
 
+def sun_light():
+    ld = bpy.data.lights.new("sun", 'SUN')
+    ld.energy = 3.2
+    ld.angle = math.radians(2.5)
+    ld.color = (1.0, 0.97, 0.92)
+    o = bpy.data.objects.new("sun", ld)
+    bpy.context.collection.objects.link(o)
+    o.rotation_euler = (math.radians(48), math.radians(12),
+                        math.radians(-38))
+    return o
+
 def build():
     clear_scene()
-    backdrop(radius=20.0, height=18.0)
+    backdrop(radius=200.0, height=340.0, far=130.0)
     studio_lights()
-    cam, tgt = camera(loc=(0.95, -3.7, 1.35), target=(0.18, 0, 0.82), lens=50)
+    sun_light()
+    cam, tgt = camera(loc=(0.002, -0.005, 0.002),
+                      target=(0, 0, 0.0008), lens=55)
+    cam.data.clip_start = 0.0004
+    cam.data.clip_end = 2500.0
+    cam.data.dof.use_dof = False
     C = build_hero()
     P = {}
-    P['ground'] = cylinder("ground", (0, 1.5, 0.004), 8.0, 0.022, GREEN(),
-                           vertices=56)
-    P['flea'] = build_flea((0.62, 0.05, 0))
-    P['building'] = build_building((1.95, 2.3, 0), height=9.0)
-    P['clouds'] = [build_cloud((-2.6, 2.6, 6.4), 1.15),
-                   build_cloud((1.9, 3.2, 7.6), 1.35),
-                   build_cloud((-1.2, 3.6, 8.6), 1.0),
-                   build_cloud((3.4, 2.4, 5.6), 0.9)]
-    P['melon'] = ellipsoid("melon", (-0.52, -0.18, 5.2), (0.23, 0.23, 0.29),
+    P['ground'] = cylinder("ground", (0, 40, -0.02), 270.0, 0.04,
+                           GREEN(), vertices=64)
+    P['flea'] = build_flea((0, 0, 0))
+    P['coin'] = build_coin((0.017, 0.006, 0))
+    P['blades'] = build_grass_blades()
+    P['building'] = build_building((14, 15, 0))
+    P['clouds'] = [build_cloud((-38, 55, 120), 34),
+                   build_cloud((52, 70, 158), 42),
+                   build_cloud((-24, 80, 196), 30),
+                   build_cloud((70, 45, 96), 26)]
+    P['melon'] = ellipsoid("melon", (-0.85, -0.3, 30), (0.23, 0.23, 0.29),
                            MELON())
-    P['melon_splat'] = cylinder("melon_splat", (-0.52, -0.18, 0.015), 0.34,
+    P['melon_splat'] = cylinder("melon_splat", (-0.85, -0.3, 0.015), 0.34,
                                 0.03, MELON_IN(), vertices=28)
     P['dust'] = [ellipsoid(f"dust{i}", (0, 0, 0.1), (0.065, 0.055, 0.05),
                            DUST()) for i in range(10)]
@@ -197,107 +257,129 @@ CROUCH = {'upperleg01.L': (-78, 0, -15), 'upperleg01.R': (-78, 0, 15),
 
 # ---------------------------------------------------------------- animate
 
-def animate(cam, tgt, C, P):
-    flea, melon = P['flea'], P['melon']
+# Jump paths shared by flea and camera so tracking never drifts:
+# (f0, f1, x0, x1, apex_z, facing_deg)
+JUMPS = [(164, 246, 0.0, 0.200, 0.085, 180),
+         (300, 348, 0.210, 0.004, 0.075, 0),
+         (640, 672, 0.000, -0.058, 0.058, 0)]
 
-    expr_lag(C, 'curious', 1)
-    P_(C, 1, (-0.25, 0, 0), (0, 0, 6),
-       **{'upperarm01.R': (52, 0, 18), 'lowerarm01.R': (-24, 0, 0),
-          'head': (4, -14, 0)})
-    P_(C, 26, (-0.25, 0, 0.012), (0, 0, 4),
-       **{'upperarm01.R': (66, 0, 14), 'lowerarm01.R': (-10, 0, 0),
-          'head': (6, -26, 4), 'spine03': (4, -6, 0)})
-    expr_lag(C, 'smile', 40)
-    P_(C, 52, (-0.25, 0, 0), (0, 0, 6),
-       **{'upperarm01.R': (40, 0, 26), 'lowerarm01.R': (-38, 0, 0),
-          'upperarm01.L': (24, 0, -30), 'head': (2, -8, -3)})
-    P_(C, 78, (-0.25, 0, 0.01), (0, 0, 8),
-       **{'upperarm01.R': (58, 0, 16), 'lowerarm01.R': (-16, 0, 0),
-          'head': (8, -30, 3), 'spine03': (6, -8, 0)})
-    P_(C, 104, (-0.18, 0, -0.10), (0, 0, 10),
-       **{'upperleg01.L': (-26, 0, 4), 'upperleg01.R': (-26, 0, -4),
-          'lowerleg01.L': (34, 0, 0), 'lowerleg01.R': (34, 0, 0),
-          'spine03': (26, -10, 0), 'head': (10, -18, 0),
-          'upperarm01.R': (72, 0, 8), 'lowerarm01.R': (-30, 0, 0),
-          'upperarm01.L': (-20, 0, -34)})
-    expr_lag(C, 'curious', 112)
-    P_(C, 132, (-0.18, 0, -0.12), (0, 0, 10),
-       **{'upperleg01.L': (-30, 0, 4), 'upperleg01.R': (-30, 0, -4),
-          'lowerleg01.L': (38, 0, 0), 'lowerleg01.R': (38, 0, 0),
-          'spine03': (30, -12, 2), 'head': (12, -22, -4),
-          'upperarm01.R': (80, 0, 4), 'lowerarm01.R': (-44, 0, 0),
-          'upperarm01.L': (-26, 0, -30)})
-    P_(C, 158, (-0.2, 0, -0.06), (0, 0, 8),
-       **{'upperleg01.L': (-16, 0, 4), 'upperleg01.R': (-16, 0, -4),
-          'lowerleg01.L': (20, 0, 0), 'lowerleg01.R': (20, 0, 0),
-          'spine03': (16, -8, 0), 'head': (6, -24, 0),
-          'upperarm01.R': (62, 0, 12), 'lowerarm01.R': (-24, 0, 0)})
-    expr_lag(C, 'shocked', 172)
-    head_squash(C, 172, 1.1, 0.9)
-    head_squash(C, 184, 0.94, 1.1)
-    head_squash(C, 198, 1.0, 1.0)
-    P_(C, 178, (-0.34, 0, 0.02), (0, 0, 2),
-       **{'spine03': (-8, 6, 0), 'head': (-16, -20, 0),
-          'upperarm01.L': (38, 0, -52), 'upperarm01.R': (38, 0, 52),
-          'lowerarm01.L': (-30, 0, 0), 'lowerarm01.R': (-30, 0, 0)})
-    P_(C, 205, (-0.34, 0, 0), (0, 0, -4),
-       **{'spine03': (-10, 10, 0), 'head': (-26, 6, 0),
-          'upperarm01.L': (52, 0, -58), 'upperarm01.R': (52, 0, 58),
-          'lowerarm01.L': (-36, 0, 0), 'lowerarm01.R': (-36, 0, 0)})
-    P_(C, 238, (-0.3, 0, 0), (0, 0, -8),
-       **{'spine03': (-4, 8, 0), 'head': (-8, 30, 0),
-          'upperarm01.L': (30, 0, -48), 'upperarm01.R': (30, 0, 48),
-          'lowerarm01.L': (-24, 0, 0), 'lowerarm01.R': (-24, 0, 0)})
-    expr_lag(C, 'smile', 252)
-    P_(C, 266, (-0.22, 0, 0), (0, 0, 0),
-       **{'head': (2, 12, -4), 'upperarm01.R': (34, 0, 30),
-          'lowerarm01.R': (-52, 0, 0)})
-    expr_lag(C, 'strained', 292)
-    P_(C, 292, (-0.1, 0, -0.30), (0, 0, 0),
-       **{**CROUCH, 'head': (-14, 0, 0)})
-    for i, f in enumerate(range(300, 349, 6)):
+def jump_pos(jump, f):
+    f0, f1, x0, x1, apex, _ = jump
+    t = (f - f0) / (f1 - f0)
+    return (x0 + (x1 - x0) * t, 0, 4 * apex * t * (1 - t)), t
+
+def animate_flea(P):
+    """Flea at real 2mm. Jump = 0.20m (100x body), apex ~0.085m."""
+    flea = P['flea']
+    # (frame, loc, rot_deg, squash) — head is -x in geometry, so
+    # rot_z 180 faces +x (jump direction), 0 faces -x.
+    keys = [
+        (1,   (0, 0, 0),              (0, 0, 168),   (1, 1, 1)),
+        (26,  (0, 0, 0.00006),        (0, -4, 162),  (1, 1, 0.96)),
+        (52,  (0, 0, 0),              (0, 3, 174),   (1, 1, 1)),
+        (78,  (0, 0, 0.00005),        (0, -3, 166),  (1, 1, 0.97)),
+        (110, (0, 0, 0),              (0, 2, 172),   (1, 1, 1)),
+        (149, (0, 0, 0.00004),        (0, -2, 176),  (1, 1, 0.98)),
+        (158, (0, 0, -0.0002),        (0, 8, 180),   (1.10, 1.10, 0.72)),
+        (258, (0.206, 0, 0.014),      (0, -10, 186), (0.96, 0.96, 1.10)),
+        (270, (0.210, 0, 0),          (0, 2, 190),   (1.08, 1.08, 0.84)),
+        (284, (0.210, 0, 0.00004),    (0, -3, 196),  (1, 1, 0.97)),
+        (294, (0.210, 0, -0.0002),    (0, -8, 180),  (1.10, 1.10, 0.72)),
+        (360, (0.002, 0, 0.010),      (0, 8, -8),    (0.97, 0.97, 1.08)),
+        (372, (0.001, 0, 0),          (0, 0, -12),   (1.06, 1.06, 0.88)),
+        (618, (0.001, 0, 0.00004),    (0, -2, -16),  (1, 1, 0.98)),
+        (632, (0.001, 0, -0.0002),    (0, -8, -10),  (1.10, 1.10, 0.72)),
+        (684, (-0.062, 0, 0.016),     (0, 10, 8),    (0.97, 0.97, 1.08)),
+        (696, (-0.064, 0, 0),         (0, 0, 12),    (1.05, 1.05, 0.90)),
+        (700, (-0.064, 0, 0.00004),   (0, -2, 14),   (1, 1, 0.98)),
+        (800, (-0.064, 0, 0),         (0, 0, 14),    (1, 1, 1)),
+    ]
+    for f, loc, rot, sq in keys:
+        key_loc(flea, f, loc)
+        key_rot(flea, f, rot)
+        key_scale(flea, f, (FLEA_S * sq[0], FLEA_S * sq[1],
+                            FLEA_S * sq[2]))
+    for jump in JUMPS:
+        f0, f1, x0, x1, apex, facing = jump
+        for f in sorted(set(range(f0, f1 + 1, 6)) | {f1}):
+            loc, t = jump_pos(jump, f)
+            pitch = 32 * (1 - 2 * t)
+            key_loc(flea, f, loc)
+            key_rot(flea, f, (0, pitch if facing else -pitch, facing))
+            sq = (0.90, 0.90, 1.22) if t == 0 else \
+                 (1.16, 1.16, 0.68) if t == 1 else (1, 1, 1)
+            key_scale(flea, f, (FLEA_S * sq[0], FLEA_S * sq[1],
+                                FLEA_S * sq[2]))
+    for i, b in enumerate(P['blades']):
+        x, y, z = b.location
+        key_rot(b, 1, (math.degrees(b.rotation_euler.x), 0, 0))
+        key_rot(b, 400, (math.degrees(b.rotation_euler.x)
+                         + (3 if i % 2 else -3), 0, 0))
+        key_rot(b, 800, (math.degrees(b.rotation_euler.x), 0, 0))
+
+def animate_hero(C, P):
+    melon = P['melon']
+    # Hero parked far off-set during flea scenes (not in frame, ever);
+    # the f347 cut brings him in.
+    P_(C, 1, (-30, 0, 0), (0, 0, 0))
+    P_(C, 346, (-30, 0, 0), (0, 0, 0))
+    # --- Scene 2: hero enters at the "But" turn (f347), crouches.
+    expr_lag(C, 'curious', 347)
+    P_(C, 347, (0, 0, 0), (0, 0, 4),
+       **{'upperarm01.R': (46, 0, 20), 'lowerarm01.R': (-30, 0, 0),
+          'head': (6, -12, 0), 'spine03': (4, -4, 0)})
+    P_(C, 366, (0, 0, -0.04), (0, 0, 2),
+       **{'upperleg01.L': (-18, 0, 4), 'upperleg01.R': (-18, 0, -4),
+          'lowerleg01.L': (24, 0, 0), 'lowerleg01.R': (24, 0, 0),
+          'spine03': (18, 0, 0), 'head': (-6, 0, 0),
+          'upperarm01.L': (-30, 0, -28), 'upperarm01.R': (-30, 0, 28)})
+    expr_lag(C, 'strained', 384)
+    P_(C, 384, (0, 0, -0.30), (0, 0, 0), **{**CROUCH, 'head': (-14, 0, 0)})
+    for i, f in enumerate(range(392, 435, 6)):
         j = 0.012 if i % 2 else -0.012
-        P_(C, f, (-0.1 + j, 0, -0.44 + abs(j)), (0, 0, j * 160),
+        P_(C, f, (j, 0, -0.44 + abs(j)), (0, 0, j * 160),
            **{**CROUCH, 'head': (-16, j * 300, 0),
               'spine03': (38, 0, j * 220)})
-    expr_lag(C, 'shocked', 350)
-    head_squash(C, 350, 0.9, 1.16)
-    head_squash(C, 372, 1.0, 1.0)
-    P_(C, 356, (-0.02, 0, 0.55), (-6, 0, 0),
+    # --- Scene 3: launch (f435 "you'd fly"), up past the tower.
+    expr_lag(C, 'shocked', 436)
+    head_squash(C, 436, 0.9, 1.16)
+    head_squash(C, 458, 1.0, 1.0)
+    P_(C, 442, (0.4, 0, 3.2), (-6, 0, 0),
        **{**ARMS_UP, 'upperleg01.L': (14, 0, 4), 'upperleg01.R': (10, 0, -4),
           'lowerleg01.L': (18, 0, 0), 'lowerleg01.R': (26, 0, 0),
           'head': (-12, 0, 0), 'spine03': (-8, 0, 0)})
-    P_(C, 386, (0.18, 0, 2.5), (-4, 0, 0),
+    P_(C, 462, (2.2, -0.4, 26), (-4, 0, 2),
        **{**ARMS_UP, 'upperleg01.L': (8, 0, 5), 'upperleg01.R': (16, 0, -5),
           'lowerleg01.L': (30, 0, 0), 'lowerleg01.R': (16, 0, 0),
           'head': (-6, -14, 0)})
-    P_(C, 420, (0.34, 0, 4.7), (-2, 0, 2),
+    P_(C, 486, (5.5, -0.8, 74), (-2, 0, -2),
        **{'upperarm01.L': (132, 0, -52), 'upperarm01.R': (132, 0, 52),
           'lowerarm01.L': (-28, 0, 0), 'lowerarm01.R': (-28, 0, 0),
           'upperleg01.L': (-12, 0, 7), 'upperleg01.R': (18, 0, -7),
           'lowerleg01.L': (36, 0, 0), 'lowerleg01.R': (22, 0, 0),
           'head': (4, -20, 0)})
-    expr_lag(C, 'smile', 452)
-    P_(C, 458, (0.44, 0, 6.55), (0, 0, 3),
+    expr_lag(C, 'smile', 508)
+    P_(C, 512, (9.5, -1.2, 128), (0, 0, 3),
        **{'upperarm01.L': (96, 0, -66), 'upperarm01.R': (96, 0, 66),
           'lowerarm01.L': (-34, 0, 0), 'lowerarm01.R': (-34, 0, 0),
           'upperleg01.L': (-20, 0, 8), 'upperleg01.R': (14, 0, -8),
           'lowerleg01.L': (44, 0, 0), 'lowerleg01.R': (28, 0, 0),
           'head': (10, -16, -4), 'spine03': (6, -6, 0)})
-    P_(C, 498, (0.5, 0, 7.25), (0, 0, -3),
+    P_(C, 540, (13.0, -1.6, 168), (0, 0, -3),
        **{'upperarm01.L': (70, 0, -74), 'upperarm01.R': (70, 0, 74),
           'lowerarm01.L': (-22, 0, 0), 'lowerarm01.R': (-22, 0, 0),
           'upperleg01.L': (-26, 0, 9), 'upperleg01.R': (8, 0, -9),
           'lowerleg01.L': (52, 0, 0), 'lowerleg01.R': (34, 0, 0),
           'head': (16, 10, 4), 'spine03': (10, 5, 0)})
-    P_(C, 540, (0.52, 0, 7.05), (0, 0, 2),
+    P_(C, 562, (14.5, -1.8, 184), (0, 0, 2),
        **{'upperarm01.L': (84, 0, -70), 'upperarm01.R': (84, 0, 70),
           'lowerarm01.L': (-40, 0, 0), 'lowerarm01.R': (-40, 0, 0),
           'upperleg01.L': (-18, 0, 8), 'upperleg01.R': (16, 0, -8),
           'lowerleg01.L': (40, 0, 0), 'lowerleg01.R': (24, 0, 0),
           'head': (24, -6, 0), 'spine03': (14, 0, 0)})
-    expr_lag(C, 'worried', 566)
-    P_(C, 578, (0.5, 0, 6.6), (4, 0, 0),
+    # --- "The problem is landing" (f562-618): worried, starts to drop.
+    expr_lag(C, 'worried', 570)
+    P_(C, 592, (14.2, -1.8, 185), (4, 0, 0),
        **{'upperarm01.L': (110, 0, -60), 'upperarm01.R': (110, 0, 60),
           'lowerarm01.L': (-46, 0, 0), 'lowerarm01.R': (-46, 0, 0),
           'head': (30, 0, 0), 'spine03': (18, 0, 0),
@@ -305,11 +387,18 @@ def animate(cam, tgt, C, P):
           'lowerleg01.L': (58, 0, 0), 'lowerleg01.R': (40, 0, 0)})
     expr_lag(C, 'shocked', 606)
     cowlick(C, 610, droop=0.0, spike=1.2)
-    fall = [(612, 5.7), (640, 4.6), (666, 3.3), (690, 2.0), (708, 1.0),
-            (720, 0.28)]
-    for i, (f, z) in enumerate(fall):
-        ph = i * 2.2
-        P_(C, f, (0.46 - i * 0.03, 0, z), (10 + i * 2, 0, math.sin(ph) * 7),
+    P_(C, 618, (13.6, -1.8, 180), (6, 0, -3),
+       **{'upperarm01.L': (128, 0, -54), 'upperarm01.R': (96, 0, 64),
+          'lowerarm01.L': (-52, 0, 0), 'lowerarm01.R': (-30, 0, 0),
+          'head': (26, 8, 0), 'spine03': (16, 0, 4),
+          'upperleg01.L': (-36, 0, 9), 'upperleg01.R': (-12, 0, -9),
+          'lowerleg01.L': (64, 0, 0), 'lowerleg01.R': (44, 0, 0)})
+    # --- Scene 5: re-enter already falling fast (f701), splat f722.
+    fall = [(701, 8.0, 34), (708, 5.6, 20), (714, 3.4, 10),
+            (719, 1.6, 3.4), (722, 0.9, 0.35)]
+    for i, (f, x, z) in enumerate(fall):
+        ph = i * 2.4
+        P_(C, f, (x, -0.6, z), (10 + i * 2, 0, math.sin(ph) * 7),
            **{'upperarm01.L': (120 + 55 * math.sin(ph), 0, -48),
               'upperarm01.R': (120 + 55 * math.sin(ph + math.pi), 0, 48),
               'lowerarm01.L': (-30 - 24 * math.cos(ph), 0, 0),
@@ -320,66 +409,48 @@ def animate(cam, tgt, C, P):
               'lowerleg01.R': (56 - 26 * math.cos(ph), 0, 0),
               'head': (18, math.sin(ph) * 14, 0),
               'spine03': (16, 0, math.sin(ph) * 6)})
-    expr_lag(C, 'strained', 722)
+    expr_lag(C, 'strained', 724)
     rig = C['rig']
-    for f, s in ((718, (1, 1, 1)), (724, (1.3, 1.3, 0.52)),
-                 (736, (1.24, 1.24, 0.6)), (750, (0.92, 0.92, 1.14)),
-                 (764, (1.04, 1.04, 0.96)), (780, (1, 1, 1))):
+    for f, s in ((718, (1, 1, 1)), (726, (1.3, 1.3, 0.52)),
+                 (738, (1.24, 1.24, 0.6)), (752, (0.92, 0.92, 1.14)),
+                 (766, (1.04, 1.04, 0.96)), (782, (1, 1, 1))):
         rig.scale = s
         rig.keyframe_insert("scale", frame=f)
-    P_(C, 724, (0.28, 0, 0.02), (0, 0, 0),
+    P_(C, 726, (0.55, -0.3, 0.02), (0, 0, 0),
        **{'upperleg01.L': (-22, 0, -15), 'upperleg01.R': (-22, 0, 15),
           'lowerleg01.L': (20, 0, 0), 'lowerleg01.R': (20, 0, 0),
           'spine03': (22, 0, 0), 'head': (14, 0, 0),
           'upperarm01.L': (24, 0, -72), 'upperarm01.R': (24, 0, 72),
           'lowerarm01.L': (-14, 0, 0), 'lowerarm01.R': (-14, 0, 0)})
-    P_(C, 750, (0.28, 0, 0.16), (0, 0, -4),
+    P_(C, 752, (0.55, -0.3, 0.16), (0, 0, -4),
        **{'upperleg01.L': (-30, 0, -12), 'upperleg01.R': (-30, 0, 12),
           'lowerleg01.L': (44, 0, 0), 'lowerleg01.R': (44, 0, 0),
           'spine03': (12, 0, 6), 'head': (6, 18, 10),
           'upperarm01.L': (44, 0, -64), 'upperarm01.R': (44, 0, 64),
           'lowerarm01.L': (-38, 0, 0), 'lowerarm01.R': (-38, 0, 0)})
-    expr_lag(C, 'smile', 768)
-    cowlick(C, 770, droop=0.9, spike=0.0)
-    P_(C, 772, (0.28, 0, 0.02), (0, 0, 3),
+    expr_lag(C, 'smile', 770)
+    cowlick(C, 772, droop=0.9, spike=0.0)
+    P_(C, 774, (0.55, -0.3, 0.02), (0, 0, 3),
        **{'spine03': (4, 0, -5), 'head': (2, -10, -8),
           'upperarm01.R': (64, 0, 22), 'lowerarm01.R': (-58, 0, 0),
           'upperarm01.L': (10, 0, -40), 'lowerarm01.L': (-20, 0, 0)})
-    P_(C, 800, (0.28, 0, 0), (0, 0, 0),
+    P_(C, 800, (0.55, -0.3, 0), (0, 0, 0),
        **{'spine03': (2, 0, 2), 'head': (0, -4, 3),
           'upperarm01.R': (38, 0, 58), 'lowerarm01.R': (-30, 0, 0),
           'upperarm01.L': (14, 0, -38), 'lowerarm01.L': (-24, 0, 0)})
-    breathe(C, 1, 266)
-    breathe(C, 452, 565, phase=1.3)
-    breathe(C, 772, 800, phase=2.1)
-    blink(C, [58, 148, 262, 472, 532, 786])
+    breathe(C, 347, 384)
+    breathe(C, 508, 561, phase=1.3)
+    breathe(C, 774, 800, phase=2.1)
+    blink(C, [356, 512, 552, 788])
 
-    for f, loc, rot, scl in [
-            (1, (0.62, 0.05, 0), (0, 0, 12), (1, 1, 1)),
-            (60, (0.62, 0.05, 0.012), (0, 0, 16), (1, 1, 0.97)),
-            (120, (0.62, 0.05, 0), (0, 0, 10), (1, 1, 1)),
-            (158, (0.62, 0.05, -0.05), (0, -8, 12), (1.08, 1.08, 0.78)),
-            (170, (0.60, 0.05, 0.1), (0, 24, 12), (0.92, 0.92, 1.18)),
-            (190, (0.1, 0.12, 1.85), (0, 38, 20), (1, 1, 1)),
-            (212, (-0.85, 0.2, 2.75), (0, 6, 28), (1, 1, 1)),
-            (234, (-1.75, 0.28, 1.7), (0, -34, 34), (1, 1, 1)),
-            (252, (-2.25, 0.34, 0.02), (0, -6, 38), (1.14, 1.14, 0.72)),
-            (266, (-2.35, 0.36, 0.42), (0, 14, 42), (0.96, 0.96, 1.08)),
-            (282, (-2.48, 0.38, 0.0), (0, 0, 46), (1.06, 1.06, 0.86)),
-            (300, (-2.48, 0.38, 0.0), (0, 0, 46), (1, 1, 1)),
-            (800, (-2.48, 0.38, 0.0), (0, 0, 46), (1, 1, 1))]:
-        key_loc(flea, f, loc)
-        key_rot(flea, f, tuple(math.radians(a) for a in rot))
-        key_scale(flea, f, scl)
-
-    for f, loc, rot in [(1, (-0.52, -0.18, 5.2), (0, 0, 0)),
-                        (688, (-0.52, -0.18, 5.2), (0, 0, 0)),
-                        (712, (-0.52, -0.18, 2.6), (40, 0, 20)),
-                        (730, (-0.52, -0.18, 0.3), (80, 0, 40)),
-                        (736, (-0.52, -0.18, 0.1), (90, 0, 45)),
-                        (800, (-0.52, -0.18, 0.1), (90, 0, 45))]:
+    for f, loc, rot in [(1, (-0.85, -0.3, 30), (0, 0, 0)),
+                        (700, (-0.85, -0.3, 30), (0, 0, 0)),
+                        (714, (-0.85, -0.3, 9), (40, 0, 20)),
+                        (730, (-0.85, -0.3, 0.3), (80, 0, 40)),
+                        (736, (-0.85, -0.3, 0.1), (90, 0, 45)),
+                        (800, (-0.85, -0.3, 0.1), (90, 0, 45))]:
         key_loc(melon, f, loc)
-        key_rot(melon, f, tuple(math.radians(a) for a in rot))
+        key_rot(melon, f, rot)
     key_scale(melon, 1, (1, 1, 1))
     for f, s in ((734, (1, 1, 1)), (740, (1.3, 1.3, 0.25)),
                  (800, (1.3, 1.3, 0.25))):
@@ -391,32 +462,65 @@ def animate(cam, tgt, C, P):
 
     for i, d in enumerate(P['dust']):
         ang = i / len(P['dust']) * 2 * math.pi
-        for f, r, z, s in ((720, 0.25, 0.08, 0.01), (730, 0.7, 0.14, 1.0),
-                           (748, 1.0, 0.26, 1.35), (772, 1.15, 0.38, 0.01)):
-            key_loc(d, f, (0.28 + r * math.cos(ang),
-                           r * math.sin(ang) * 0.7, z))
+        for f, r, z, s in ((722, 0.25, 0.08, 0.01), (732, 0.7, 0.14, 1.0),
+                           (750, 1.0, 0.26, 1.35), (774, 1.15, 0.38, 0.01)):
+            key_loc(d, f, (0.55 + r * math.cos(ang),
+                           -0.3 + r * math.sin(ang) * 0.7, z))
             key_scale(d, f, (s, s, s * 0.85))
 
     for i, cl in enumerate(P['clouds']):
         x0, y0, z0 = cl.location
         key_loc(cl, 1, (x0, y0, z0))
-        key_loc(cl, 800, (x0 + (0.7 if i % 2 else -0.6), y0, z0))
+        key_loc(cl, 800, (x0 + (6 if i % 2 else -5), y0, z0))
 
-    cam_key(cam, tgt, 1, (0.55, -3.8, 1.3), (0.1, 0, 0.8), 50)
-    cam_key(cam, tgt, 90, (0.4, -3.4, 1.18), (0.12, 0, 0.76))
-    cam_key(cam, tgt, 165, (0.3, -3.2, 1.02), (0.18, 0, 0.68))
-    cam_key(cam, tgt, 212, (0.1, -3.3, 1.7), (-0.35, 0.1, 1.55))
-    cam_key(cam, tgt, 266, (-0.15, -3.35, 1.3), (-0.2, 0, 0.85))
-    cam_key(cam, tgt, 348, (0.25, -3.05, 1.0), (-0.05, 0, 0.62))
-    cam_key(cam, tgt, 360, (0.2, -3.45, 2.2), (0.05, 0, 2.05))
-    cam_key(cam, tgt, 386, (0.1, -3.6, 3.3), (0.35, 0, 3.25))
-    cam_key(cam, tgt, 440, (0.25, -3.7, 6.3), (0.55, 0, 6.35))
-    cam_key(cam, tgt, 510, (0.45, -3.75, 7.9), (0.62, 0, 7.85))
-    cam_key(cam, tgt, 578, (0.85, -3.5, 7.25), (0.5, 0, 7.2))
-    cam_key(cam, tgt, 650, (0.7, -3.45, 5.2), (0.42, 0, 5.15))
-    cam_key(cam, tgt, 708, (0.62, -3.4, 1.75), (0.34, 0, 1.7))
-    cam_key(cam, tgt, 738, (0.55, -3.35, 1.15), (0.1, 0, 0.62))
-    cam_key(cam, tgt, 800, (0.42, -3.15, 1.25), (0.12, 0, 0.8))
+def animate_camera(cam, tgt):
+    # --- Scene 1: flea macro. Punch-in, zoom-out reveal, track jumps.
+    cam_key(cam, tgt, 1,   (0.0028, -0.0080, 0.0032), (0, 0, 0.0008), 55)
+    cam_key(cam, tgt, 78,  (0.0022, -0.0060, 0.0024), (0, 0, 0.0008), 92)
+    cam_key(cam, tgt, 110, (0.008, -0.028, 0.013), (0.008, 0.003, 0.0015), 56)
+    cam_key(cam, tgt, 149, (0.010, -0.062, 0.030), (0.009, 0.003, 0.002), 46)
+    cam_key(cam, tgt, 163, (0.0035, -0.011, 0.0045), (0, 0, 0.0008), 72)
+    cam_key(cam, tgt, 258, (0.208, -0.010, 0.016), (0.206, 0, 0.014), 76)
+    cam_key(cam, tgt, 270, (0.212, -0.010, 0.004), (0.210, 0, 0.001))
+    cam_key(cam, tgt, 284, (0.198, -0.013, 0.005), (0.210, 0, 0.001), 66)
+    cam_key(cam, tgt, 346, (0.008, -0.011, 0.0045), (0.004, 0, 0.001), 72)
+    # --- CUT f347: Scene 2 hero crouch, push-in on face.
+    cam_key(cam, tgt, 347, (1.3, -4.4, 1.45), (0, 0, 0.95), 50)
+    cam_key(cam, tgt, 384, (0.8, -3.2, 1.15), (0, 0, 0.75), 56)
+    cam_key(cam, tgt, 434, (0.45, -2.1, 1.25), (0, 0, 0.85), 68)
+    # --- Scene 3: launch + tower climb, floors passing.
+    cam_key(cam, tgt, 442, (1.6, -4.6, 4.2), (0.4, 0, 4.0), 50)
+    cam_key(cam, tgt, 462, (3.6, -5.2, 27.5), (2.2, -0.4, 27))
+    cam_key(cam, tgt, 486, (7.2, -5.6, 75.5), (5.5, -0.8, 75))
+    cam_key(cam, tgt, 512, (11.4, -6.0, 129.5), (9.5, -1.2, 129))
+    cam_key(cam, tgt, 540, (15.2, -6.4, 169.5), (13.0, -1.6, 169))
+    # --- Apex zoom-out reveal: hero above the roof.
+    cam_key(cam, tgt, 562, (9.0, -8.6, 187.5), (14.5, -1.8, 185), 50)
+    cam_key(cam, tgt, 592, (10.5, -8.5, 186.5), (14.2, -1.8, 186), 58)
+    cam_key(cam, tgt, 618, (11.8, -6.2, 181.5), (13.6, -1.8, 181), 70)
+    # --- CUT f619: Scene 4 flea bounce cutaway (macro again).
+    cam_key(cam, tgt, 619, (0.005, -0.011, 0.0045), (0.001, 0, 0.001), 72)
+    cam_key(cam, tgt, 700, (-0.058, -0.012, 0.0045), (-0.064, 0, 0.001), 66)
+    # --- CUT f701: Scene 5 fall, splat pull-back, grin push-in.
+    cam_key(cam, tgt, 701, (10.5, -6.5, 35.5), (8.0, -0.6, 35), 50)
+    cam_key(cam, tgt, 714, (6.0, -5.6, 11.5), (3.4, -0.6, 11))
+    cam_key(cam, tgt, 722, (3.2, -5.0, 1.6), (0.9, -0.4, 0.8))
+    cam_key(cam, tgt, 752, (2.2, -5.6, 1.9), (0.1, -0.3, 0.7), 46)
+    cam_key(cam, tgt, 800, (1.5, -3.6, 1.35), (0.45, -0.3, 0.9), 56)
+
+def animate(cam, tgt, C, P):
+    animate_flea(P)
+    animate_hero(C, P)
+    animate_camera(cam, tgt)
+    # Generated tracking keys: camera glued to the flea's jump path.
+    for jump in JUMPS:
+        f0, f1 = jump[0], jump[1]
+        for f in sorted(set(range(f0, f1 + 1, 6)) | {f1}):
+            loc, t = jump_pos(jump, f)
+            cam_key(cam, tgt, f,
+                    (loc[0] + 0.002, -0.0095, loc[2] + 0.002),
+                    (loc[0], 0, loc[2] + 0.0008),
+                    80 if t in (0, 1) else None)
 
 # ------------------------------------------------------------------- main
 
@@ -439,7 +543,7 @@ def main():
     sc = bpy.context.scene
     if args.proof:
         frames = [int(x) for x in os.environ.get(
-            "PROOF_FRAMES", "30,130,200,330,400,510,640,730,790").split(",")]
+            "PROOF_FRAMES", "40,130,208,330,400,486,562,656,730,790").split(",")]
         for f in frames:
             sc.frame_set(f)
             bpy.context.view_layer.update()
