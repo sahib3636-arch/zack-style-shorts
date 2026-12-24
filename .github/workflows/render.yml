@@ -14,7 +14,7 @@ on:
         default: "720"
       total_frames:
         description: "total frames"
-        default: "800"
+        default: "790"
   push:
     paths:
       - "scene/**"
